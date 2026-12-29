@@ -1,0 +1,214 @@
+{
+  "schema_version": "1.0",
+  "bank": {
+    "name": "Lazy 示例题库",
+    "subject": "",
+    "description": "",
+    "source_file": "demo_bank.docx",
+    "generator": "lazyquiz 0.1.0"
+  },
+  "questions": [
+    {
+      "no": 1,
+      "type": "single",
+      "stem": "离线优先的软件是指（ ）。",
+      "options": [
+        {
+          "key": "A",
+          "text": "必须联网才能使用"
+        },
+        {
+          "key": "B",
+          "text": "核心功能不依赖网络即可使用"
+        },
+        {
+          "key": "C",
+          "text": "只能在一台电脑上使用"
+        },
+        {
+          "key": "D",
+          "text": "不需要安装即可运行"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "analysis": "离线优先意味着核心功能在本机即可完成，网络只是可选的增强。",
+      "chapter": "第一章 学习科学基础"
+    },
+    {
+      "no": 2,
+      "type": "single",
+      "stem": "番茄工作法通常建议一个专注时段为（ ）。",
+      "options": [
+        {
+          "key": "A",
+          "text": "5 分钟"
+        },
+        {
+          "key": "B",
+          "text": "15 分钟"
+        },
+        {
+          "key": "C",
+          "text": "25 分钟"
+        },
+        {
+          "key": "D",
+          "text": "60 分钟"
+        }
+      ],
+      "answer": [
+        "C"
+      ],
+      "analysis": "",
+      "chapter": "第一章 学习科学基础"
+    },
+    {
+      "no": 3,
+      "type": "multiple",
+      "stem": "下列属于主动回忆学习方法的有（ ）。",
+      "options": [
+        {
+          "key": "A",
+          "text": "合上书默写要点"
+        },
+        {
+          "key": "B",
+          "text": "反复重读教材"
+        },
+        {
+          "key": "C",
+          "text": "用抽认卡自测"
+        },
+        {
+          "key": "D",
+          "text": "给别人讲解"
+        }
+      ],
+      "answer": [
+        "A",
+        "C",
+        "D"
+      ],
+      "analysis": "",
+      "chapter": "第一章 学习科学基础"
+    },
+    {
+      "no": 4,
+      "type": "judge",
+      "stem": "间隔重复有助于把知识转入长期记忆。",
+      "options": [
+        {
+          "key": "A",
+          "text": "对"
+        },
+        {
+          "key": "B",
+          "text": "错"
+        }
+      ],
+      "answer": [
+        "A"
+      ],
+      "analysis": "",
+      "chapter": "第一章 学习科学基础"
+    },
+    {
+      "no": 5,
+      "type": "judge",
+      "stem": "通宵复习的效果一定比规律作息更好。",
+      "options": [
+        {
+          "key": "A",
+          "text": "对"
+        },
+        {
+          "key": "B",
+          "text": "错"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "analysis": "",
+      "chapter": "第一章 学习科学基础"
+    },
+    {
+      "no": 6,
+      "type": "single",
+      "stem": "题库中的“题干”指的是（ ）。",
+      "options": [
+        {
+          "key": "A",
+          "text": "正确答案"
+        },
+        {
+          "key": "B",
+          "text": "题目的问题描述"
+        },
+        {
+          "key": "C",
+          "text": "学习目标"
+        },
+        {
+          "key": "D",
+          "text": "章节名称"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "analysis": "",
+      "chapter": "第二章 题库制作"
+    },
+    {
+      "no": 7,
+      "type": "single",
+      "stem": "关于答案表，下列说法正确的是（ ）。",
+      "options": [
+        {
+          "key": "A",
+          "text": "可以随意猜测缺失的答案"
+        },
+        {
+          "key": "B",
+          "text": "答案应照录原文"
+        },
+        {
+          "key": "C",
+          "text": "多选题只能有一个答案"
+        },
+        {
+          "key": "D",
+          "text": "判断题没有答案"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "analysis": "",
+      "chapter": "第二章 题库制作"
+    },
+    {
+      "no": 8,
+      "type": "judge",
+      "stem": "把答案和题目分开排版时，需要按章节和题型分别对应题号。",
+      "options": [
+        {
+          "key": "A",
+          "text": "对"
+        },
+        {
+          "key": "B",
+          "text": "错"
+        }
+      ],
+      "answer": [
+        "A"
+      ],
+      "analysis": "",
+      "chapter": "第二章 题库制作"
+    }
+  ]
+}
