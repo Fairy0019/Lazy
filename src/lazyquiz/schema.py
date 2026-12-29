@@ -10,7 +10,7 @@ from typing import Any
 from .diagnostics import Issue
 
 SCHEMA_VERSION = "1.0"
-GENERATOR = "lazyquiz 0.2.0"
+GENERATOR = "lazyquiz 0.6.0"
 TYPES = ("single", "multiple", "judge")
 TYPE_LABELS = {"single": "单选", "multiple": "多选", "judge": "判断"}
 OPTION_KEYS = "ABCDEFGH"

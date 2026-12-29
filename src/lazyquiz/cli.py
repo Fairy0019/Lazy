@@ -62,7 +62,9 @@ def _format_summary(result: ExtractionResult) -> str:
 def _cmd_scan(args: argparse.Namespace) -> int:
     input_path: Path = args.input
     try:
-        result = extract_file(input_path, bank_name=args.name)
+        result = extract_file(
+            input_path, bank_name=args.name, ocr=False if getattr(args, "no_ocr", False) else "auto"
+        )
     except (FileNotFoundError, UnsupportedFormatError, DocConversionError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return _EXIT_FATAL
@@ -167,6 +169,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scan.add_argument("--name", default=None, help="覆盖题库名称（默认使用文件名）")
     scan.add_argument("--quiet", action="store_true", help="不打印摘要与提示")
+    scan.add_argument(
+        "--no-ocr",
+        action="store_true",
+        help="不对没有文字层的 PDF 页面调用 OCR（默认在安装 OCR 组件时自动识别）",
+    )
     scan.set_defaults(func=_cmd_scan)
 
     validate = subparsers.add_parser("validate", help="校验一个题库 JSON 是否符合 schema 1.0")

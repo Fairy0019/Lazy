@@ -1,0 +1,96 @@
+"""Persistent application settings (data directory, AI endpoints, defaults)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+
+from .textnorm import clean_text
+
+
+@dataclass
+class AppSettings:
+    ai_backend: str = "local"  # "local" or "online"
+    local_base_url: str = "http://127.0.0.1:8080/v1"
+    local_model: str = "qwen3-8b"
+    local_api_key: str = ""
+    local_server_path: str = ""
+    local_model_path: str = ""
+    online_base_url: str = "https://api.deepseek.com/v1"
+    online_model: str = "deepseek-chat"
+    online_api_key: str = ""
+    practice_count: int = 20
+    exam_count: int = 20
+    exam_minutes: int = 0
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: object) -> AppSettings:
+        settings = cls()
+        if not isinstance(data, dict):
+            return settings
+        int_fields = {"practice_count", "exam_count", "exam_minutes"}
+        valid_names = {f.name for f in fields(cls)}
+        for name in valid_names:
+            if name not in data:
+                continue
+            value = data[name]
+            current = getattr(settings, name)
+            if name in int_fields:
+                if isinstance(value, bool):
+                    continue
+                try:
+                    number = int(value)
+                except (TypeError, ValueError):
+                    continue
+                if name == "practice_count":
+                    number = max(0, min(number, 9999))
+                elif name == "exam_count":
+                    number = max(1, min(number, 9999))
+                else:
+                    number = max(0, min(number, 600))
+                setattr(settings, name, number)
+            elif isinstance(current, str):
+                setattr(settings, name, str(value))
+        if settings.ai_backend not in ("local", "online"):
+            settings.ai_backend = "local"
+        return settings
+
+    @classmethod
+    def load(cls, path: str | Path) -> AppSettings:
+        target = Path(path)
+        try:
+            data = json.loads(target.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            return cls()
+        except Exception:
+            return cls()
+        return cls.from_dict(data)
+
+    def save(self, path: str | Path) -> Path:
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_name(target.name + ".tmp")
+        temp.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temp.replace(target)
+        return target
+
+    def active_ai(self) -> dict[str, str]:
+        """Return the endpoint description of the selected AI backend."""
+
+        if self.ai_backend == "online":
+            return {
+                "backend": "online",
+                "base_url": clean_text(self.online_base_url),
+                "model": clean_text(self.online_model),
+                "api_key": self.online_api_key.strip(),
+            }
+        return {
+            "backend": "local",
+            "base_url": clean_text(self.local_base_url),
+            "model": clean_text(self.local_model),
+            "api_key": self.local_api_key.strip(),
+        }

@@ -1,0 +1,1447 @@
+"""Study pages mixed into the main LazyApp window: home, exam, banks, wrong book,
+history and settings.  Review-page methods stay in ``gui.app``.
+"""
+
+from __future__ import annotations
+
+import json
+import queue
+import threading
+import tkinter as tk
+from collections.abc import Callable
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from .. import __version__
+from ..ai import AIConfig, AIError, config_from_settings, endpoint_url, extract_file_with_ai
+from ..ai import test_connection as ai_test_connection
+from ..history import now_iso
+from ..library import BankImportError, LoadedBank, flatten_questions
+from ..settings import AppSettings
+from ..storage import open_folder
+from ..study import (
+    MODE_LABELS,
+    display_answer,
+    format_duration,
+    format_question_text,
+    pick_questions,
+    sample_exam,
+    stored_item_to_question,
+)
+from .study_window import BankPreviewWindow, ResultWindow, ScrollArea, StudyWindow
+from .theme import (
+    BG,
+    BORDER,
+    DANGER,
+    DANGER_SOFT,
+    MUTED,
+    PRIMARY,
+    PRIMARY_DARK,
+    PRIMARY_SOFT,
+    SUCCESS,
+    SUCCESS_SOFT,
+    SURFACE,
+    TEXT,
+    WARNING,
+    WARNING_SOFT,
+    bind_click,
+    make_button,
+    px,
+)
+
+NAV_ITEMS = [
+    ("home", "开始练习"),
+    ("exam", "组卷考试"),
+    ("banks", "题库管理"),
+    ("wrong", "错题本"),
+    ("history", "历史记录"),
+    ("review", "导入审校"),
+    ("settings", "设置"),
+]
+
+PAGE_META = {
+    "home": ("开始练习", "选择题库和练习模式，开始今天的复习"),
+    "exam": ("组卷考试", "多选题库与题型，设置题量和时长，交卷后统一判分"),
+    "banks": ("题库管理", "导入 JSON 题库、查看或删除已有题库"),
+    "wrong": ("错题本", "最近一次作答错误的题目；重做正确后自动移出"),
+    "history": ("历史记录", "双击任意记录查看每次答题的详情"),
+    "review": ("导入与审校", "把 Word / PDF 题库文档变成可练习的 JSON"),
+    "settings": ("设置", "本地 AI、在线 API（可选）与数据目录"),
+}
+
+STUDY_MODE_CARDS = [
+    ("quick", "快速练习", "选择即判，自动进入下一题", "快", PRIMARY_SOFT, PRIMARY_DARK),
+    ("sequential", "顺序练习", "按题库顺序，逐题练习", "序", SUCCESS_SOFT, SUCCESS),
+    ("random", "随机练习", "随机抽题，避免记位置", "随", WARNING_SOFT, WARNING),
+    ("exam", "模拟考试", "设置题量和时长，交卷后统一评分", "考", "#f3e8ff", "#6b46c1"),
+    ("wrong", "错题练习", "把做错的题重练，做对后移出", "错", DANGER_SOFT, DANGER),
+    ("recite", "背题模式", "直接看题干和正确答案，快速过知识点", "背", "#e0f2fe", "#0369a1"),
+]
+
+
+class StudyPagesMixin:
+    """Mixin for :class:`lazyquiz.gui.app.LazyApp` implementing study features."""
+
+    # ------------------------------------------------------------------
+    # Sidebar & navigation
+    # ------------------------------------------------------------------
+
+    def _build_sidebar(self, parent: tk.Frame) -> None:
+        side = tk.Frame(parent, bg=SURFACE)
+        side.grid(row=0, column=0, sticky="ns")
+        self.sidebar = side
+        brand = tk.Frame(side, bg=SURFACE)
+        brand.pack(fill="x", padx=px(self, 18), pady=(px(self, 18), px(self, 8)))
+        tk.Label(brand, text="Lazy", bg=SURFACE, fg=PRIMARY, font=self._font(19, "bold")).pack(anchor="w")
+        tk.Label(brand, text="离线题库 · 刷题助手", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+            anchor="w", pady=(px(self, 2), 0)
+        )
+
+        nav = tk.Frame(side, bg=SURFACE)
+        nav.pack(fill="x", padx=px(self, 10), pady=(px(self, 8), 0))
+        self.nav_buttons: dict[str, tk.Button] = {}
+        for key, label in NAV_ITEMS:
+            button = tk.Button(
+                nav,
+                text=label,
+                anchor="w",
+                bg=SURFACE,
+                fg=TEXT,
+                activebackground=PRIMARY_SOFT,
+                activeforeground=PRIMARY_DARK,
+                relief="flat",
+                bd=0,
+                highlightthickness=0,
+                font=self._font(10),
+                padx=px(self, 12),
+                pady=px(self, 9),
+                cursor="hand2",
+                command=lambda page_key=key: self.show_page(page_key),
+            )
+            button.pack(fill="x", pady=px(self, 2))
+            self.nav_buttons[key] = button
+
+        footer = tk.Label(
+            side,
+            text=f"v{__version__} · 完全离线\n数据只保存在本机",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(8),
+            justify="left",
+            anchor="w",
+        )
+        footer.pack(side="bottom", fill="x", padx=px(self, 18), pady=px(self, 14))
+
+    def show_page(self, name: str) -> None:
+        if name not in self.pages:
+            name = "home"
+        self.current_page = name
+        for frame in self.pages.values():
+            frame.grid_remove()
+        self.pages[name].grid()
+        for key, button in self.nav_buttons.items():
+            active = key == name
+            button.configure(
+                bg=PRIMARY_SOFT if active else SURFACE,
+                fg=PRIMARY_DARK if active else TEXT,
+                font=self._font(10, "bold") if active else self._font(10),
+                activebackground=PRIMARY_SOFT if active else "#f1f5f9",
+            )
+        title, subtitle = PAGE_META[name]
+        self.page_title_label.configure(text=title)
+        self.page_subtitle_label.configure(text=subtitle)
+        if name == "review":
+            self.header_actions.pack(side="right")
+            self._update_toolbar_state()
+            self.status_right.configure(text="修改实时生效 · 导出前请处理全部提示")
+            self._set_status(self._default_status())
+            return
+        self.header_actions.pack_forget()
+        self.status_right.configure(text="全部数据保存在本机 · 离线可用")
+        refreshers: dict[str, Callable[[], None]] = {
+            "home": self._refresh_home_page,
+            "exam": self._refresh_exam_page,
+            "banks": self._refresh_banks_page,
+            "wrong": self._refresh_wrong_page,
+            "history": self._refresh_history_page,
+            "settings": self._refresh_settings_page,
+        }
+        refresher = refreshers.get(name)
+        if refresher is not None:
+            refresher()
+        self._set_status(f"就绪 · {title}")
+
+    # ------------------------------------------------------------------
+    # Shared helpers
+    # ------------------------------------------------------------------
+
+    def _reload_library(self) -> None:
+        self.banks, self.invalid_banks = self.library.scan()
+        names = {bank.path.name for bank in self.banks}
+        if self.home_selected_bank_file not in names:
+            self.home_selected_bank_file = self.banks[0].path.name if self.banks else None
+
+    def _bank_by_file(self, file_name: str | None) -> LoadedBank | None:
+        if not file_name:
+            return None
+        for bank in self.banks:
+            if bank.path.name == file_name:
+                return bank
+        return None
+
+    def _persist_settings(self) -> None:
+        try:
+            self.settings.save(self.data_dir / "settings.json")
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------
+    # Home page
+    # ------------------------------------------------------------------
+
+    def _build_home_page(self) -> tk.Frame:
+        page = tk.Frame(self.page_container, bg=BG)
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(2, weight=1)
+
+        bank_card = self._card(page)
+        bank_card.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 10)))
+        bank_head = tk.Frame(bank_card, bg=SURFACE)
+        bank_head.pack(fill="x", padx=px(self, 16), pady=(px(self, 12), px(self, 4)))
+        tk.Label(bank_head, text="选择题库", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(side="left")
+        self.home_current_label = tk.Label(bank_head, text="", bg=SURFACE, fg=MUTED, font=self._font(9))
+        self.home_current_label.pack(side="left", padx=(px(self, 10), 0))
+
+        self.home_bank_frame = tk.Frame(bank_card, bg=SURFACE)
+        self.home_bank_frame.pack(fill="x", padx=px(self, 12), pady=(0, px(self, 10)))
+        self.home_bank_tree = ttk.Treeview(
+            self.home_bank_frame, columns=("name", "subject", "count"), show="headings", selectmode="browse", height=4
+        )
+        self.home_bank_tree.heading("name", text="题库名称", anchor="w")
+        self.home_bank_tree.heading("subject", text="科目", anchor="w")
+        self.home_bank_tree.heading("count", text="题目数", anchor="center")
+        self.home_bank_tree.column("name", width=px(self, 360), anchor="w", stretch=True)
+        self.home_bank_tree.column("subject", width=px(self, 180), anchor="w", stretch=False)
+        self.home_bank_tree.column("count", width=px(self, 80), anchor="center", stretch=False)
+        home_scroll = ttk.Scrollbar(self.home_bank_frame, orient="vertical", command=self.home_bank_tree.yview)
+        self.home_bank_tree.configure(yscrollcommand=home_scroll.set)
+        self.home_bank_tree.pack(side="left", fill="x", expand=True)
+        home_scroll.pack(side="right", fill="y")
+        self.home_bank_tree.bind("<<TreeviewSelect>>", self._on_home_bank_select)
+
+        self.home_empty_frame = tk.Frame(bank_card, bg=SURFACE)
+        tk.Label(
+            self.home_empty_frame,
+            text="还没有题库。先导入一份题库 JSON，或把 Word / PDF 文档交给“导入审校”变成题库。",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(10),
+            anchor="w",
+        ).pack(anchor="w", pady=(0, px(self, 8)))
+        empty_buttons = tk.Frame(self.home_empty_frame, bg=SURFACE)
+        empty_buttons.pack(anchor="w")
+        make_button(empty_buttons, "导入 JSON 题库…", self._on_import_json, kind="primary", size=9).pack(
+            side="left"
+        )
+        make_button(empty_buttons, "去导入审校文档", self._on_go_review_import, kind="secondary", size=9).pack(
+            side="left", padx=(px(self, 8), 0)
+        )
+
+        mode_head = tk.Frame(page, bg=BG)
+        mode_head.grid(row=1, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 4), px(self, 4)))
+        tk.Label(mode_head, text="选择练习模式", bg=BG, fg=TEXT, font=self._font(11, "bold")).pack(side="left")
+        count_frame = tk.Frame(mode_head, bg=BG)
+        count_frame.pack(side="right")
+        tk.Label(count_frame, text="本次题量", bg=BG, fg=MUTED, font=self._font(9)).pack(side="left")
+        self.practice_count_var = tk.StringVar(value=str(self.settings.practice_count))
+        self.practice_count_spin = ttk.Spinbox(
+            count_frame, from_=0, to=9999, textvariable=self.practice_count_var, width=6, font=self._font(9)
+        )
+        self.practice_count_spin.pack(side="left", padx=(px(self, 6), px(self, 4)))
+        tk.Label(count_frame, text="0 = 全部", bg=BG, fg=MUTED, font=self._font(9)).pack(side="left")
+
+        grid_frame = tk.Frame(page, bg=BG)
+        grid_frame.grid(row=2, column=0, sticky="nsew", padx=px(self, 12), pady=(0, px(self, 12)))
+        for column in range(3):
+            grid_frame.grid_columnconfigure(column, weight=1, uniform="mode")
+        for row in range(2):
+            grid_frame.grid_rowconfigure(row, weight=1, uniform="mode")
+        for index, (key, title, desc, char, icon_bg, icon_fg) in enumerate(STUDY_MODE_CARDS):
+            card = self._make_mode_card(grid_frame, title, desc, char, icon_bg, icon_fg, key)
+            card.grid(row=index // 3, column=index % 3, sticky="nsew", padx=px(self, 6), pady=px(self, 6))
+        return page
+
+    def _make_mode_card(
+        self, parent, title: str, desc: str, char: str, icon_bg: str, icon_fg: str, key: str
+    ) -> tk.Frame:
+        card = tk.Frame(parent, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1, cursor="hand2")
+        inner = tk.Frame(card, bg=SURFACE)
+        inner.pack(fill="both", expand=True, padx=px(self, 14), pady=px(self, 14))
+        icon = tk.Label(
+            inner,
+            text=char,
+            bg=icon_bg,
+            fg=icon_fg,
+            font=self._font(16, "bold"),
+            width=3,
+            height=1,
+            padx=px(self, 2),
+            pady=px(self, 6),
+        )
+        icon.pack(side="left", anchor="n")
+        text = tk.Frame(inner, bg=SURFACE)
+        text.pack(side="left", fill="both", expand=True, padx=(px(self, 12), 0))
+        tk.Label(text, text=title, bg=SURFACE, fg=TEXT, font=self._font(11, "bold"), anchor="w").pack(
+            anchor="w"
+        )
+        tk.Label(
+            text,
+            text=desc,
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(9),
+            wraplength=px(self, 210),
+            justify="left",
+            anchor="w",
+        ).pack(anchor="w", pady=(px(self, 3), 0))
+        bind_click(card, lambda: self._home_start_mode(key))
+        return card
+
+    def _refresh_home_page(self) -> None:
+        self._reload_library()
+        tree = self.home_bank_tree
+        tree.delete(*tree.get_children())
+        for bank in self.banks:
+            tree.insert(
+                "",
+                "end",
+                iid=bank.path.name,
+                values=(bank.name, bank.subject or "未分类", f"{bank.question_count} 题"),
+            )
+        if self.banks:
+            self.home_empty_frame.pack_forget()
+            self.home_bank_frame.pack(fill="x", padx=px(self, 12), pady=(0, px(self, 10)))
+            selected = self.home_selected_bank_file
+            if selected in tree.get_children():
+                tree.selection_set(selected)
+                tree.focus(selected)
+                tree.see(selected)
+            bank = self._bank_by_file(self.home_selected_bank_file)
+            self.home_current_label.configure(text=f"当前：{bank.name}" if bank else "")
+        else:
+            self.home_bank_frame.pack_forget()
+            self.home_empty_frame.pack(fill="x", padx=px(self, 16), pady=(0, px(self, 14)))
+            self.home_current_label.configure(text="")
+        self.practice_count_var.set(str(self.settings.practice_count))
+
+    def _on_home_bank_select(self, _event=None) -> None:
+        selection = self.home_bank_tree.selection()
+        if not selection:
+            return
+        self.home_selected_bank_file = selection[0]
+        bank = self._bank_by_file(self.home_selected_bank_file)
+        self.home_current_label.configure(text=f"当前：{bank.name}" if bank else "")
+
+    def _read_practice_count(self) -> int:
+        try:
+            return max(0, int(str(self.practice_count_var.get()).strip()))
+        except (TypeError, ValueError):
+            return 20
+
+    def _home_start_mode(self, mode: str) -> None:
+        count = self._read_practice_count()
+        self.settings.practice_count = count
+        self._persist_settings()
+        if mode == "exam":
+            bank = self._bank_by_file(self.home_selected_bank_file)
+            self._exam_preselect_file = bank.path.name if bank else None
+            self.show_page("exam")
+            return
+        if mode == "wrong":
+            wrong_items = self.history.wrong_questions(limit=500)
+            if not wrong_items:
+                messagebox.showinfo("提示", "当前没有错题，先去练习吧。", parent=self)
+                return
+            questions = [stored_item_to_question(item) for item in wrong_items]
+            questions = pick_questions(questions, "wrong", count)
+            self._start_study(questions, "wrong", "错题练习", record_mode="wrong")
+            return
+        bank = self._bank_by_file(self.home_selected_bank_file)
+        if bank is None:
+            messagebox.showinfo("提示", "请先选择一个题库；如果还没有题库，请到“题库管理”或“导入审校”导入。", parent=self)
+            return
+        pool = flatten_questions([bank])
+        questions = pick_questions(pool, mode, count)
+        self._start_study(questions, mode, MODE_LABELS.get(mode, mode), record_mode=mode)
+
+    # ------------------------------------------------------------------
+    # Study session launcher & finish handler
+    # ------------------------------------------------------------------
+
+    def _start_study(
+        self,
+        questions: list[dict],
+        mode: str,
+        title: str,
+        *,
+        minutes: int = 0,
+        record_mode: str | None = None,
+    ) -> None:
+        if not questions:
+            messagebox.showinfo("提示", "没有可用于本次练习的题目。", parent=self)
+            return
+        existing = getattr(self, "_study_window", None)
+        if existing is not None and existing.winfo_exists():
+            messagebox.showinfo("提示", "已有一个练习窗口正在运行，请先完成或关闭它。", parent=self)
+            try:
+                existing.lift()
+                existing.focus_force()
+            except Exception:
+                pass
+            return
+        self._study_window = StudyWindow(
+            self,
+            questions=questions,
+            mode=mode,
+            title=title,
+            minutes=minutes,
+            record_mode=record_mode or mode,
+            on_finish=self._on_study_finished,
+        )
+
+    def _on_study_finished(self, items: list[dict], meta: dict) -> None:
+        mode = meta.get("mode", "quick")
+        record_mode = meta.get("record_mode", mode)
+        if not items:
+            if mode != "recite":
+                messagebox.showinfo("提示", "本次没有已提交的作答，未保存记录。", parent=self)
+            return
+        try:
+            self.history.record_attempt(
+                record_mode,
+                list(meta.get("bank_names") or []),
+                items,
+                str(meta.get("started_iso") or now_iso()),
+                now_iso(),
+                int(meta.get("elapsed") or 0),
+            )
+        except Exception as exc:
+            messagebox.showerror("保存记录失败", f"无法写入历史记录：{exc}", parent=self)
+        if self.current_page == "wrong":
+            self._refresh_wrong_page()
+        if self.current_page == "history":
+            self._refresh_history_page()
+        title = "模拟考试结果" if mode == "exam" else f"{MODE_LABELS.get(record_mode, record_mode)}结果"
+        self._result_window = ResultWindow(
+            self,
+            items,
+            title=title,
+            elapsed=int(meta.get("elapsed") or 0),
+            mode=record_mode,
+        )
+
+    # ------------------------------------------------------------------
+    # Exam page
+    # ------------------------------------------------------------------
+
+    def _build_exam_page(self) -> tk.Frame:
+        page = tk.Frame(self.page_container, bg=BG)
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(0, weight=1)
+        body = tk.Frame(page, bg=BG)
+        body.grid(row=0, column=0, sticky="nsew", padx=px(self, 18), pady=px(self, 14))
+        body.grid_columnconfigure(0, weight=1)
+        body.grid_rowconfigure(0, weight=1)
+
+        left = self._card(body)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, px(self, 12)))
+        left.grid_rowconfigure(1, weight=1)
+        left.grid_columnconfigure(0, weight=1)
+        tk.Label(
+            left, text="选择题库（可多选）", bg=SURFACE, fg=TEXT, font=self._font(11, "bold"), anchor="w"
+        ).grid(row=0, column=0, sticky="w", padx=px(self, 16), pady=(px(self, 14), px(self, 4)))
+        tk.Label(
+            left, text="按住 Ctrl 可多选；不选题型则不能开始考试。", bg=SURFACE, fg=MUTED, font=self._font(9), anchor="w"
+        ).grid(row=1, column=0, sticky="nw", padx=px(self, 16))
+
+        list_frame = tk.Frame(left, bg=SURFACE)
+        list_frame.grid(row=2, column=0, sticky="nsew", padx=px(self, 16), pady=(px(self, 28), px(self, 14)))
+        list_frame.grid_rowconfigure(0, weight=1)
+        list_frame.grid_columnconfigure(0, weight=1)
+        self.exam_bank_list = tk.Listbox(
+            list_frame,
+            selectmode="extended",
+            exportselection=False,
+            height=14,
+            font=self._font(10),
+            bg=SURFACE,
+            fg=TEXT,
+            selectbackground=PRIMARY_SOFT,
+            selectforeground=PRIMARY_DARK,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=PRIMARY,
+            relief="flat",
+            bd=0,
+            activestyle="none",
+            cursor="hand2",
+        )
+        exam_scroll = ttk.Scrollbar(list_frame, orient="vertical", command=self.exam_bank_list.yview)
+        self.exam_bank_list.configure(yscrollcommand=exam_scroll.set)
+        self.exam_bank_list.grid(row=0, column=0, sticky="nsew")
+        exam_scroll.grid(row=0, column=1, sticky="ns")
+        self.exam_bank_list.bind("<<ListboxSelect>>", lambda _e: self._update_exam_available())
+
+        right = self._card(body)
+        right.grid(row=0, column=1, sticky="ns")
+        inner = tk.Frame(right, bg=SURFACE)
+        inner.pack(fill="both", expand=True, padx=px(self, 16), pady=px(self, 14))
+        tk.Label(inner, text="考试设置", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(inner, text="题型（至少选一种）", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+            anchor="w", pady=(px(self, 10), px(self, 2))
+        )
+        self.exam_type_vars: dict[str, tk.BooleanVar] = {}
+        type_row = tk.Frame(inner, bg=SURFACE)
+        type_row.pack(anchor="w")
+        for key, label in (("single", "单选"), ("multiple", "多选"), ("judge", "判断")):
+            var = tk.BooleanVar(value=True)
+            self.exam_type_vars[key] = var
+            tk.Checkbutton(
+                type_row,
+                text=label,
+                variable=var,
+                command=self._update_exam_available,
+                bg=SURFACE,
+                activebackground=SURFACE,
+                fg=TEXT,
+                selectcolor=SURFACE,
+                highlightthickness=0,
+                bd=0,
+                font=self._font(10),
+                cursor="hand2",
+            ).pack(side="left", padx=(0, px(self, 10)))
+
+        tk.Label(inner, text="题目数量", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+            anchor="w", pady=(px(self, 12), px(self, 2))
+        )
+        self.exam_count_var = tk.StringVar(value=str(self.settings.exam_count))
+        self.exam_count_spin = ttk.Spinbox(
+            inner, from_=1, to=9999, textvariable=self.exam_count_var, width=8, font=self._font(10)
+        )
+        self.exam_count_spin.pack(anchor="w")
+
+        tk.Label(inner, text="时长（分钟）", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+            anchor="w", pady=(px(self, 12), px(self, 2))
+        )
+        self.exam_minutes_var = tk.StringVar(value=str(self.settings.exam_minutes))
+        self.exam_minutes_spin = ttk.Spinbox(
+            inner, from_=0, to=600, textvariable=self.exam_minutes_var, width=8, font=self._font(10)
+        )
+        self.exam_minutes_spin.pack(anchor="w")
+        tk.Label(inner, text="0 = 不限时", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+            anchor="w", pady=(px(self, 2), 0)
+        )
+
+        self.exam_available_label = tk.Label(
+            inner, text="当前可用：0 道题", bg=SURFACE, fg=TEXT, font=self._font(10, "bold")
+        )
+        self.exam_available_label.pack(anchor="w", pady=(px(self, 14), px(self, 6)))
+        make_button(inner, "开始考试", self._on_start_exam, kind="primary").pack(fill="x", pady=(0, px(self, 6)))
+        tk.Label(
+            inner,
+            text="交卷后自动判分\n做错的题会进入错题本",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(9),
+            justify="left",
+        ).pack(anchor="w")
+        self._exam_preselect_file: str | None = None
+        return page
+
+    def _refresh_exam_page(self) -> None:
+        self._reload_library()
+        listbox = self.exam_bank_list
+        previous: set[str] = set()
+        for index in listbox.curselection():
+            if 0 <= index < len(self.banks):
+                previous.add(self.banks[index].path.name)
+        if self._exam_preselect_file:
+            previous = {self._exam_preselect_file}
+            self._exam_preselect_file = None
+        listbox.delete(0, "end")
+        for bank in self.banks:
+            listbox.insert("end", f"{bank.name}（{bank.question_count} 题）")
+        for index, bank in enumerate(self.banks):
+            if bank.path.name in previous:
+                listbox.selection_set(index)
+        if self.banks and not listbox.curselection():
+            listbox.selection_set(0, "end")
+        self.exam_count_var.set(str(self.settings.exam_count))
+        self.exam_minutes_var.set(str(self.settings.exam_minutes))
+        self._update_exam_available()
+
+    def _exam_pool(self) -> tuple[list[dict], set[str], list[LoadedBank]]:
+        indices = self.exam_bank_list.curselection()
+        types = {key for key, var in self.exam_type_vars.items() if var.get()}
+        selected_banks = [self.banks[index] for index in indices if 0 <= index < len(self.banks)]
+        pool = [q for q in flatten_questions(selected_banks) if q.get("type") in types] if types else []
+        return pool, types, selected_banks
+
+    def _update_exam_available(self) -> None:
+        pool, _types, _banks = self._exam_pool()
+        total = len(pool)
+        self.exam_available_label.configure(text=f"当前可用：{total} 道题")
+        self.exam_count_spin.configure(to=max(1, total))
+        if total > 0:
+            try:
+                current = int(str(self.exam_count_var.get()).strip())
+            except (TypeError, ValueError):
+                current = 20
+            if current > total:
+                self.exam_count_var.set(str(total))
+            elif current < 1:
+                self.exam_count_var.set("1")
+
+    def _on_start_exam(self) -> None:
+        indices = self.exam_bank_list.curselection()
+        if not indices:
+            messagebox.showinfo("提示", "请先选择至少一个题库。", parent=self)
+            return
+        types = {key for key, var in self.exam_type_vars.items() if var.get()}
+        if not types:
+            messagebox.showinfo("提示", "请至少勾选一种题型。", parent=self)
+            return
+        pool, _types, selected_banks = self._exam_pool()
+        if not pool:
+            messagebox.showinfo("提示", "所选题库中没有符合题型的题目。", parent=self)
+            return
+        try:
+            count = int(str(self.exam_count_var.get()).strip())
+        except (TypeError, ValueError):
+            count = 20
+        count = max(1, min(count, len(pool)))
+        try:
+            minutes = int(str(self.exam_minutes_var.get()).strip())
+        except (TypeError, ValueError):
+            minutes = 0
+        minutes = max(0, minutes)
+        self.settings.exam_count = count
+        self.settings.exam_minutes = minutes
+        self._persist_settings()
+        questions = sample_exam(pool, count, types)
+        self._start_study(questions, "exam", "模拟考试", minutes=minutes, record_mode="exam")
+
+    # ------------------------------------------------------------------
+    # Bank management page
+    # ------------------------------------------------------------------
+
+    def _build_banks_page(self) -> tk.Frame:
+        page = tk.Frame(self.page_container, bg=BG)
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(2, weight=1)
+
+        toolbar = tk.Frame(page, bg=BG)
+        toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
+        make_button(toolbar, "导入 JSON 题库…", self._on_import_json, kind="primary", size=9).pack(side="left")
+        make_button(toolbar, "导入文档（去审校）", self._on_go_review_import, kind="secondary", size=9).pack(
+            side="left", padx=(px(self, 8), 0)
+        )
+        self.view_bank_btn = make_button(
+            toolbar, "查看题目", self._on_view_bank_questions, kind="secondary", size=9, state="disabled"
+        )
+        self.view_bank_btn.pack(side="left", padx=(px(self, 8), 0))
+        self.delete_bank_btn = make_button(
+            toolbar, "删除题库", self._on_delete_bank, kind="ghost", size=9, state="disabled"
+        )
+        self.delete_bank_btn.pack(side="left", padx=(px(self, 4), 0))
+        make_button(toolbar, "打开题库文件夹", self._on_open_banks_folder, kind="ghost", size=9).pack(
+            side="right"
+        )
+
+        info = tk.Frame(page, bg=BG)
+        info.grid(row=1, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 6)))
+        self.banks_summary_label = tk.Label(info, text="", bg=BG, fg=MUTED, font=self._font(9))
+        self.banks_summary_label.pack(side="left")
+        self.banks_invalid_btn = make_button(
+            info, "查看格式错误", self._on_show_bank_errors, kind="ghost", size=8, state="disabled"
+        )
+        self.banks_invalid_btn.pack(side="right")
+
+        card = self._card(page)
+        card.grid(row=2, column=0, sticky="nsew", padx=px(self, 18), pady=(0, px(self, 14)))
+        card.grid_rowconfigure(0, weight=1)
+        card.grid_columnconfigure(0, weight=1)
+        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame.grid(row=0, column=0, sticky="nsew", padx=px(self, 10), pady=px(self, 10))
+        tree_frame.grid_rowconfigure(0, weight=1)
+        tree_frame.grid_columnconfigure(0, weight=1)
+        columns = ("name", "subject", "count", "file", "source")
+        self.bank_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", selectmode="browse")
+        for column, heading, width, anchor in (
+            ("name", "题库名称", 260, "w"),
+            ("subject", "科目", 130, "w"),
+            ("count", "题目数", 74, "center"),
+            ("file", "文件名", 180, "w"),
+            ("source", "来源文档", 180, "w"),
+        ):
+            self.bank_tree.heading(column, text=heading, anchor=anchor)
+            self.bank_tree.column(column, width=px(self, width), anchor=anchor, stretch=(column == "name"))
+        bank_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.bank_tree.yview)
+        self.bank_tree.configure(yscrollcommand=bank_scroll.set)
+        self.bank_tree.grid(row=0, column=0, sticky="nsew")
+        bank_scroll.grid(row=0, column=1, sticky="ns")
+        self.bank_tree.bind("<<TreeviewSelect>>", lambda _e: self._update_bank_buttons())
+        self.bank_tree.bind("<Double-1>", lambda _e: self._on_view_bank_questions())
+        return page
+
+    def _refresh_banks_page(self) -> None:
+        self._reload_library()
+        selected = self.bank_tree.selection()
+        keep = selected[0] if selected else None
+        tree = self.bank_tree
+        tree.delete(*tree.get_children())
+        for bank in self.banks:
+            tree.insert(
+                "",
+                "end",
+                iid=bank.path.name,
+                values=(
+                    bank.name,
+                    bank.subject or "—",
+                    bank.question_count,
+                    bank.path.name,
+                    bank.source_file or "—",
+                ),
+            )
+        total_questions = sum(bank.question_count for bank in self.banks)
+        summary = f"共 {len(self.banks)} 个题库、{total_questions} 道题。"
+        if self.invalid_banks:
+            summary += f"  ⚠ {len(self.invalid_banks)} 个文件格式错误。"
+        self.banks_summary_label.configure(text=summary)
+        self.banks_invalid_btn.configure(state="normal" if self.invalid_banks else "disabled")
+        if keep and keep in tree.get_children():
+            tree.selection_set(keep)
+            tree.focus(keep)
+        self._update_bank_buttons()
+
+    def _update_bank_buttons(self) -> None:
+        has_selection = bool(self.bank_tree.selection())
+        state = "normal" if has_selection else "disabled"
+        self.view_bank_btn.configure(state=state)
+        self.delete_bank_btn.configure(state=state)
+
+    def _selected_library_bank(self) -> LoadedBank | None:
+        selection = self.bank_tree.selection()
+        if not selection:
+            return None
+        return self._bank_by_file(selection[0])
+
+    def _on_import_json(self) -> None:
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="选择题库 JSON 文件",
+            initialdir=str(self.library.banks_dir),
+            filetypes=[("JSON 文件", "*.json"), ("所有文件", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            target = self.library.import_json(Path(path))
+        except BankImportError as exc:
+            lines = [f"· {issue.message}" for issue in exc.issues[:6]]
+            detail = str(exc)
+            if lines and len(detail) < 40:
+                detail += "\n" + "\n".join(lines)
+            messagebox.showerror("导入失败", detail, parent=self)
+            return
+        except Exception as exc:
+            messagebox.showerror("导入失败", f"无法导入题库：{exc}", parent=self)
+            return
+        self.home_selected_bank_file = target.name
+        self._refresh_banks_page()
+        if target.name in self.bank_tree.get_children():
+            self.bank_tree.selection_set(target.name)
+            self.bank_tree.focus(target.name)
+        self._update_bank_buttons()
+        messagebox.showinfo("导入成功", f"题库已加入本地题库列表：\n{target}", parent=self)
+
+    def _on_delete_bank(self) -> None:
+        bank = self._selected_library_bank()
+        if bank is None:
+            return
+        if not messagebox.askyesno(
+            "删除题库",
+            f"确定从本地题库列表删除“{bank.name}”吗？\n\n会删除文件：\n{bank.path}\n历史记录与错题本不受影响。",
+            parent=self,
+        ):
+            return
+        try:
+            self.library.remove(bank.path)
+        except Exception as exc:
+            messagebox.showerror("删除失败", str(exc), parent=self)
+            return
+        self._refresh_banks_page()
+
+    def _on_view_bank_questions(self) -> None:
+        bank = self._selected_library_bank()
+        if bank is None:
+            messagebox.showinfo("提示", "请先选择一个题库。", parent=self)
+            return
+        BankPreviewWindow(self, bank)
+
+    def _on_open_banks_folder(self) -> None:
+        try:
+            open_folder(self.library.banks_dir)
+        except Exception as exc:
+            messagebox.showerror("无法打开文件夹", str(exc), parent=self)
+
+    def _on_show_bank_errors(self) -> None:
+        if not self.invalid_banks:
+            return
+        parts: list[str] = []
+        for path, issues in self.invalid_banks[:8]:
+            first = issues[0].message if issues else "格式错误"
+            parts.append(f"· {path.name}：{first}")
+        if len(self.invalid_banks) > 8:
+            parts.append(f"…… 另有 {len(self.invalid_banks) - 8} 个文件")
+        messagebox.showwarning("题库文件格式错误", "\n".join(parts), parent=self)
+
+    def _on_go_review_import(self) -> None:
+        self.show_page("review")
+        if not self._scanning:
+            self._open_dialog()
+
+    # ------------------------------------------------------------------
+    # Wrong book page
+    # ------------------------------------------------------------------
+
+    def _build_wrong_page(self) -> tk.Frame:
+        page = tk.Frame(self.page_container, bg=BG)
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(2, weight=1)
+        self._wrong_items: list[dict] = []
+
+        toolbar = tk.Frame(page, bg=BG)
+        toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
+        make_button(toolbar, "重练错题", self._on_wrong_practice, kind="primary", size=9).pack(side="left")
+        make_button(toolbar, "刷新", self._refresh_wrong_page, kind="secondary", size=9).pack(
+            side="left", padx=(px(self, 8), 0)
+        )
+        self.wrong_count_label = tk.Label(toolbar, text="", bg=BG, fg=MUTED, font=self._font(9))
+        self.wrong_count_label.pack(side="right")
+
+        card = self._card(page)
+        card.grid(row=1, column=0, sticky="nsew", padx=px(self, 18), pady=(0, px(self, 8)))
+        card.grid_rowconfigure(0, weight=1)
+        card.grid_columnconfigure(0, weight=1)
+        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame.grid(row=0, column=0, sticky="nsew", padx=px(self, 10), pady=px(self, 10))
+        tree_frame.grid_rowconfigure(0, weight=1)
+        tree_frame.grid_columnconfigure(0, weight=1)
+        columns = ("bank", "type", "stem", "answer")
+        self.wrong_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", selectmode="browse")
+        for column, heading, width, anchor in (
+            ("bank", "来源题库", 190, "w"),
+            ("type", "题型", 58, "center"),
+            ("stem", "题干", 560, "w"),
+            ("answer", "正确答案", 100, "center"),
+        ):
+            self.wrong_tree.heading(column, text=heading, anchor=anchor)
+            self.wrong_tree.column(column, width=px(self, width), anchor=anchor, stretch=(column == "stem"))
+        wrong_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.wrong_tree.yview)
+        self.wrong_tree.configure(yscrollcommand=wrong_scroll.set)
+        self.wrong_tree.grid(row=0, column=0, sticky="nsew")
+        wrong_scroll.grid(row=0, column=1, sticky="ns")
+        self.wrong_tree.bind("<<TreeviewSelect>>", self._on_wrong_select)
+        self.wrong_detail = tk.Text(
+            page,
+            height=9,
+            wrap="char",
+            font=self._font(10),
+            bg=SURFACE,
+            fg=TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            padx=px(self, 10),
+            pady=px(self, 8),
+            state="disabled",
+        )
+        self.wrong_detail.grid(row=2, column=0, sticky="nsew", padx=px(self, 18), pady=(0, px(self, 14)))
+        return page
+
+    def _refresh_wrong_page(self) -> None:
+        self._reload_library()
+        try:
+            self._wrong_items = self.history.wrong_questions(limit=500)
+        except Exception as exc:
+            self._wrong_items = []
+            self.wrong_count_label.configure(text=f"读取失败：{exc}")
+        tree = self.wrong_tree
+        tree.delete(*tree.get_children())
+        for index, item in enumerate(self._wrong_items):
+            qtype = item.get("type", "")
+            tree.insert(
+                "",
+                "end",
+                iid=str(index),
+                values=(
+                    item.get("bank_name") or "—",
+                    {"single": "单选", "multiple": "多选", "judge": "判断"}.get(qtype, qtype),
+                    " ".join(str(item.get("stem", "")).split())[:72],
+                    display_answer(qtype, item.get("answer", [])),
+                ),
+            )
+        self.wrong_count_label.configure(text=f"当前错题 {len(self._wrong_items)} 道")
+        self._set_wrong_detail("点击上面的题目查看详情；点击“重练错题”开始重做。")
+
+    def _set_wrong_detail(self, text: str) -> None:
+        self.wrong_detail.configure(state="normal")
+        self.wrong_detail.delete("1.0", "end")
+        self.wrong_detail.insert("1.0", text)
+        self.wrong_detail.configure(state="disabled")
+
+    def _on_wrong_select(self, _event=None) -> None:
+        selection = self.wrong_tree.selection()
+        if not selection:
+            return
+        try:
+            item = self._wrong_items[int(selection[0])]
+        except (ValueError, IndexError):
+            return
+        text = format_question_text(
+            item,
+            user_answer=item.get("user_answer"),
+            wrong_count=item.get("wrong_count"),
+        )
+        self._set_wrong_detail(text)
+
+    def _on_wrong_practice(self) -> None:
+        items = self.history.wrong_questions(limit=500)
+        if not items:
+            messagebox.showinfo("提示", "现在没有错题，先去练习吧。", parent=self)
+            return
+        questions = [stored_item_to_question(item) for item in items]
+        questions = pick_questions(questions, "wrong", 0)
+        self._start_study(questions, "wrong", "错题练习", record_mode="wrong")
+
+    # ------------------------------------------------------------------
+    # History page
+    # ------------------------------------------------------------------
+
+    def _build_history_page(self) -> tk.Frame:
+        page = tk.Frame(self.page_container, bg=BG)
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(1, weight=1)
+        self._attempts: list[dict] = []
+
+        toolbar = tk.Frame(page, bg=BG)
+        toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
+        self.history_summary_label = tk.Label(toolbar, text="", bg=BG, fg=MUTED, font=self._font(9))
+        self.history_summary_label.pack(side="left")
+        make_button(toolbar, "刷新", self._refresh_history_page, kind="secondary", size=9).pack(side="right")
+
+        card = self._card(page)
+        card.grid(row=1, column=0, sticky="nsew", padx=px(self, 18), pady=(0, px(self, 14)))
+        card.grid_rowconfigure(0, weight=1)
+        card.grid_columnconfigure(0, weight=1)
+        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame.grid(row=0, column=0, sticky="nsew", padx=px(self, 10), pady=px(self, 10))
+        tree_frame.grid_rowconfigure(0, weight=1)
+        tree_frame.grid_columnconfigure(0, weight=1)
+        columns = ("time", "mode", "banks", "total", "correct", "score", "duration")
+        self.history_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", selectmode="browse")
+        for column, heading, width, anchor in (
+            ("time", "时间", 150, "center"),
+            ("mode", "模式", 96, "center"),
+            ("banks", "题库", 280, "w"),
+            ("total", "题量", 58, "center"),
+            ("correct", "答对", 58, "center"),
+            ("score", "得分", 70, "center"),
+            ("duration", "用时", 70, "center"),
+        ):
+            self.history_tree.heading(column, text=heading, anchor=anchor)
+            self.history_tree.column(column, width=px(self, width), anchor=anchor, stretch=(column == "banks"))
+        history_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.history_tree.yview)
+        self.history_tree.configure(yscrollcommand=history_scroll.set)
+        self.history_tree.grid(row=0, column=0, sticky="nsew")
+        history_scroll.grid(row=0, column=1, sticky="ns")
+        self.history_tree.bind("<Double-1>", self._on_history_open)
+        return page
+
+    def _refresh_history_page(self) -> None:
+        self._reload_library()
+        tree = self.history_tree
+        tree.delete(*tree.get_children())
+        try:
+            self._attempts = self.history.list_attempts(limit=500)
+        except Exception as exc:
+            self._attempts = []
+            self.history_summary_label.configure(text=f"读取历史失败：{exc}")
+            return
+        for attempt in self._attempts:
+            try:
+                banks = "、".join(json.loads(attempt.get("bank_names") or "[]"))
+            except Exception:
+                banks = str(attempt.get("bank_names") or "")
+            total = int(attempt.get("total") or 0)
+            correct = int(attempt.get("correct") or 0)
+            score = round(correct / total * 100) if total else 0
+            stamp = str(attempt.get("finished_at") or "").replace("T", " ")
+            mode_label = MODE_LABELS.get(attempt.get("mode", ""), attempt.get("mode", ""))
+            tree.insert(
+                "",
+                "end",
+                iid=str(attempt["id"]),
+                values=(
+                    stamp[:16],
+                    mode_label,
+                    banks or "—",
+                    total,
+                    correct,
+                    f"{score} 分",
+                    format_duration(attempt.get("duration_sec", 0)),
+                ),
+            )
+        self.history_summary_label.configure(text=f"共 {len(self._attempts)} 条记录（双击查看详情）")
+
+    def _on_history_open(self, _event=None) -> None:
+        selection = self.history_tree.selection()
+        if not selection:
+            return
+        try:
+            attempt_id = int(selection[0])
+            items = self.history.get_items(attempt_id)
+        except Exception as exc:
+            messagebox.showerror("读取失败", str(exc), parent=self)
+            return
+        if not items:
+            messagebox.showinfo("提示", "这条记录里没有题目。", parent=self)
+            return
+        attempt = next((a for a in self._attempts if int(a["id"]) == attempt_id), {})
+        stamp = str(attempt.get("finished_at") or "").replace("T", " ")[:16]
+        ResultWindow(
+            self,
+            items,
+            title=f"历史记录 · {stamp}" if stamp else "历史记录",
+            elapsed=int(attempt.get("duration_sec") or 0),
+            mode=str(attempt.get("mode") or "quick"),
+        )
+
+    # ------------------------------------------------------------------
+    # Settings page
+    # ------------------------------------------------------------------
+
+    def _build_settings_page(self) -> tk.Frame:
+        page = tk.Frame(self.page_container, bg=BG)
+        page.grid_rowconfigure(0, weight=1)
+        page.grid_columnconfigure(0, weight=1)
+        scroll = ScrollArea(page, bg=BG)
+        scroll.grid(row=0, column=0, sticky="nsew")
+        inner = scroll.inner
+        inner.grid_columnconfigure(0, weight=1)
+
+        # --- AI card ---------------------------------------------------
+        ai_card = self._card(inner)
+        ai_card.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 10)))
+        pad = tk.Frame(ai_card, bg=SURFACE)
+        pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
+        tk.Label(pad, text="AI 识别（可选增强）", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(
+            pad,
+            text="规则解析是主路径；AI 识别只在“导入审校”页点击“AI 识别文档…”时使用。\n"
+            "默认调用本地模型服务（完全离线）；也可以改用在线 API —— 在线模式会把文档文字发送给你填写的服务商，并按你的账号计费。",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(9),
+            justify="left",
+            wraplength=px(self, 760),
+            anchor="w",
+        ).pack(anchor="w", pady=(px(self, 4), px(self, 8)))
+
+        self.ai_backend_var = tk.StringVar(value="local")
+        backend_row = tk.Frame(pad, bg=SURFACE)
+        backend_row.pack(anchor="w", pady=(0, px(self, 8)))
+        tk.Label(backend_row, text="默认使用", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(side="left")
+        for value, label in (("local", "本地 AI（离线）"), ("online", "在线 API（可选）")):
+            tk.Radiobutton(
+                backend_row,
+                text=label,
+                value=value,
+                variable=self.ai_backend_var,
+                bg=SURFACE,
+                activebackground=SURFACE,
+                fg=TEXT,
+                selectcolor=SURFACE,
+                highlightthickness=0,
+                bd=0,
+                font=self._font(10),
+                cursor="hand2",
+            ).pack(side="left", padx=(px(self, 10), 0))
+
+        def form_entry(parent, row, label, var, *, show=None, browse=None):
+            tk.Label(parent, text=label, bg=SURFACE, fg=MUTED, font=self._font(9), anchor="w", width=14).grid(
+                row=row, column=0, sticky="w", pady=px(self, 4)
+            )
+            entry = ttk.Entry(parent, textvariable=var, font=self._font(10), show=show or "")
+            entry.grid(row=row, column=1, sticky="ew", pady=px(self, 4))
+            if browse is not None:
+                make_button(parent, "浏览…", browse, kind="secondary", size=8).grid(
+                    row=row, column=2, sticky="w", padx=(px(self, 6), 0), pady=px(self, 4)
+                )
+            return entry
+
+        tk.Label(pad, text="本地 AI（llama.cpp / Ollama 的 OpenAI 兼容接口）", bg=SURFACE, fg=PRIMARY_DARK, font=self._font(10, "bold")).pack(
+            anchor="w", pady=(px(self, 4), px(self, 4))
+        )
+        local_grid = tk.Frame(pad, bg=SURFACE)
+        local_grid.pack(fill="x")
+        local_grid.grid_columnconfigure(1, weight=1)
+        self.local_url_var = tk.StringVar()
+        self.local_model_var = tk.StringVar()
+        self.local_server_var = tk.StringVar()
+        self.local_model_path_var = tk.StringVar()
+        form_entry(local_grid, 0, "接口地址", self.local_url_var)
+        form_entry(local_grid, 1, "模型名称", self.local_model_var)
+        form_entry(
+            local_grid,
+            2,
+            "llama-server",
+            self.local_server_var,
+            browse=lambda: self._browse_into(
+                self.local_server_var, "选择 llama-server 可执行文件", [("可执行文件", "*.exe"), ("所有文件", "*.*")]
+            ),
+        )
+        form_entry(
+            local_grid,
+            3,
+            "GGUF 模型",
+            self.local_model_path_var,
+            browse=lambda: self._browse_into(
+                self.local_model_path_var, "选择 GGUF 模型文件", [("GGUF 模型", "*.gguf"), ("所有文件", "*.*")]
+            ),
+        )
+        tk.Label(
+            pad,
+            text="提示：接口地址可指向已启动的 Ollama（如 http://127.0.0.1:11434/v1，模型名 qwen3:8b）或 llama-server；\n"
+            "如果两项路径留空，程序会自动查找应用旁的 ai-pack 文件夹（llama-server + models/*.gguf）。",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(8),
+            justify="left",
+            wraplength=px(self, 760),
+            anchor="w",
+        ).pack(anchor="w", pady=(px(self, 4), px(self, 4)))
+        test_local_row = tk.Frame(pad, bg=SURFACE)
+        test_local_row.pack(fill="x", pady=(0, px(self, 6)))
+        self.test_local_btn = make_button(
+            test_local_row, "测试本地连接", lambda: self._test_ai_backend("local"), kind="secondary", size=9
+        )
+        self.test_local_btn.pack(side="left")
+
+        tk.Label(pad, text="在线 API（可选，仅在你主动使用 AI 识别时发送文字）", bg=SURFACE, fg=PRIMARY_DARK, font=self._font(10, "bold")).pack(
+            anchor="w", pady=(px(self, 10), px(self, 4))
+        )
+        online_grid = tk.Frame(pad, bg=SURFACE)
+        online_grid.pack(fill="x")
+        online_grid.grid_columnconfigure(1, weight=1)
+        self.online_url_var = tk.StringVar()
+        self.online_model_var = tk.StringVar()
+        self.online_key_var = tk.StringVar()
+        form_entry(online_grid, 0, "接口地址", self.online_url_var)
+        form_entry(online_grid, 1, "模型名称", self.online_model_var)
+        self.online_key_entry = form_entry(online_grid, 2, "API Key", self.online_key_var, show="*")
+        key_row = tk.Frame(pad, bg=SURFACE)
+        key_row.pack(fill="x")
+        self.show_key_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            key_row,
+            text="显示 API Key",
+            variable=self.show_key_var,
+            command=self._toggle_online_key,
+            bg=SURFACE,
+            activebackground=SURFACE,
+            fg=TEXT,
+            selectcolor=SURFACE,
+            highlightthickness=0,
+            bd=0,
+            font=self._font(9),
+            cursor="hand2",
+        ).pack(side="left")
+        tk.Label(
+            key_row,
+            text="API Key 只保存在本机数据目录的 settings.json 中，请勿把该文件发给别人。",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(8),
+        ).pack(side="left", padx=(px(self, 10), 0))
+        test_online_row = tk.Frame(pad, bg=SURFACE)
+        test_online_row.pack(fill="x", pady=(px(self, 2), 0))
+        self.test_online_btn = make_button(
+            test_online_row, "测试在线连接", lambda: self._test_ai_backend("online"), kind="secondary", size=9
+        )
+        self.test_online_btn.pack(side="left")
+
+        # --- Data card -------------------------------------------------
+        data_card = self._card(inner)
+        data_card.grid(row=1, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 10)))
+        data_pad = tk.Frame(data_card, bg=SURFACE)
+        data_pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
+        tk.Label(data_pad, text="数据与隐私", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(
+            data_pad,
+            text="核心提取、题库与刷题记录全部保存在本机，不联网、无遥测。",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(9),
+            anchor="w",
+        ).pack(anchor="w", pady=(px(self, 4), px(self, 6)))
+        self.data_dir_label = tk.Label(
+            data_pad, text="", bg=SURFACE, fg=TEXT, font=self._font(9), anchor="w", justify="left"
+        )
+        self.data_dir_label.pack(anchor="w", pady=(0, px(self, 8)))
+        data_buttons = tk.Frame(data_pad, bg=SURFACE)
+        data_buttons.pack(anchor="w")
+        make_button(
+            data_buttons,
+            "打开数据文件夹",
+            lambda: self._open_folder_safe(self.data_dir),
+            kind="secondary",
+            size=9,
+        ).pack(side="left")
+        make_button(
+            data_buttons,
+            "打开题库文件夹",
+            lambda: self._open_folder_safe(self.library.banks_dir),
+            kind="ghost",
+            size=9,
+        ).pack(side="left", padx=(px(self, 8), 0))
+
+        save_row = tk.Frame(inner, bg=BG)
+        save_row.grid(row=2, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 16)))
+        make_button(save_row, "保存设置", self._on_save_settings, kind="primary").pack(side="left")
+        tk.Label(
+            save_row,
+            text="修改 AI 设置后请点击“保存设置”；AI 识别的结果仍会进入审校界面供你逐题核对。",
+            bg=BG,
+            fg=MUTED,
+            font=self._font(9),
+        ).pack(side="left", padx=(px(self, 12), 0))
+        self._settings_scroll = scroll
+        return page
+
+    def _refresh_settings_page(self) -> None:
+        settings = self.settings
+        self.ai_backend_var.set(settings.ai_backend)
+        self.local_url_var.set(settings.local_base_url)
+        self.local_model_var.set(settings.local_model)
+        self.local_server_var.set(settings.local_server_path)
+        self.local_model_path_var.set(settings.local_model_path)
+        self.online_url_var.set(settings.online_base_url)
+        self.online_model_var.set(settings.online_model)
+        self.online_key_var.set(settings.online_api_key)
+        self.data_dir_label.configure(text=str(self.data_dir))
+
+    def _browse_into(self, var: tk.StringVar, title: str, filetypes: list[tuple[str, str]]) -> None:
+        path = filedialog.askopenfilename(parent=self, title=title, filetypes=filetypes)
+        if path:
+            var.set(path)
+
+    def _toggle_online_key(self) -> None:
+        self.online_key_entry.configure(show="" if self.show_key_var.get() else "*")
+
+    def _open_folder_safe(self, folder: Path) -> None:
+        try:
+            open_folder(folder)
+        except Exception as exc:
+            messagebox.showerror("无法打开文件夹", str(exc), parent=self)
+
+    def _collect_settings_from_ui(self) -> AppSettings:
+        settings = AppSettings.from_dict(self.settings.to_dict())
+        backend = self.ai_backend_var.get()
+        settings.ai_backend = backend if backend in ("local", "online") else "local"
+        settings.local_base_url = self.local_url_var.get().strip()
+        settings.local_model = self.local_model_var.get().strip()
+        settings.local_server_path = self.local_server_var.get().strip()
+        settings.local_model_path = self.local_model_path_var.get().strip()
+        settings.online_base_url = self.online_url_var.get().strip()
+        settings.online_model = self.online_model_var.get().strip()
+        settings.online_api_key = self.online_key_var.get().strip()
+        return settings
+
+    def _on_save_settings(self) -> None:
+        settings = self._collect_settings_from_ui()
+        active = settings.active_ai()
+        if not active["base_url"] or not active["model"]:
+            messagebox.showwarning("提示", "当前默认使用的 AI 后端需要填写接口地址和模型名称。", parent=self)
+            return
+        if settings.ai_backend == "online" and not active["api_key"]:
+            messagebox.showwarning("提示", "已选择在线 API，请先填写 API Key。", parent=self)
+            return
+        try:
+            settings.save(self.data_dir / "settings.json")
+        except Exception as exc:
+            messagebox.showerror("保存失败", f"无法写入设置文件：{exc}", parent=self)
+            return
+        self.settings = settings
+        messagebox.showinfo("已保存", "设置已保存到本机。", parent=self)
+
+    def _test_ai_backend(self, backend: str) -> None:
+        settings = self._collect_settings_from_ui()
+        if backend == "online":
+            config = AIConfig(
+                base_url=settings.online_base_url,
+                model=settings.online_model,
+                api_key=settings.online_api_key,
+                backend="online",
+                timeout=45,
+                max_retries=0,
+            )
+            button = self.test_online_btn
+        else:
+            config = AIConfig(
+                base_url=settings.local_base_url,
+                model=settings.local_model,
+                api_key=settings.local_api_key,
+                backend="local",
+                timeout=45,
+                max_retries=0,
+            )
+            button = self.test_local_btn
+        try:
+            endpoint_url(config.base_url)
+            if not config.model.strip():
+                raise AIError("未填写模型名称。")
+            if backend == "online" and not config.api_key.strip():
+                raise AIError("未填写 API Key。")
+        except AIError as exc:
+            messagebox.showwarning("提示", str(exc), parent=self)
+            return
+        button.configure(state="disabled", text="测试中…")
+        result_queue: queue.Queue = queue.Queue()
+
+        def worker() -> None:
+            try:
+                reply = ai_test_connection(config)
+                result_queue.put(("ok", reply))
+            except Exception as exc:
+                result_queue.put(("error", str(exc)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+        def poll() -> None:
+            try:
+                kind, payload = result_queue.get_nowait()
+            except queue.Empty:
+                self.after(100, poll)
+                return
+            if not button.winfo_exists():
+                return
+            button.configure(state="normal", text="测试本地连接" if backend == "local" else "测试在线连接")
+            if kind == "ok":
+                messagebox.showinfo(
+                    "连接成功",
+                    "接口可以正常调用。\n\n模型返回：" + " ".join(str(payload).split())[:80],
+                    parent=self,
+                )
+            else:
+                messagebox.showerror("连接失败", str(payload), parent=self)
+
+        self.after(100, poll)
+
+    # ------------------------------------------------------------------
+    # AI-assisted extraction (v0.4)
+    # ------------------------------------------------------------------
+
+    def _on_ai_import(self) -> None:
+        if self._scanning:
+            return
+        settings = self._collect_settings_from_ui()
+        active = settings.active_ai()
+        try:
+            endpoint_url(active["base_url"])
+            if not active["model"]:
+                raise AIError("未填写模型名称，请先到“设置”页配置。")
+            if active["backend"] == "online" and not active["api_key"]:
+                raise AIError("在线 API 尚未填写 API Key，请到“设置”页配置。")
+        except AIError as exc:
+            if messagebox.askyesno("AI 尚未配置", f"{exc}\n\n现在去设置页配置吗？", parent=self):
+                self.show_page("settings")
+            return
+        if active["backend"] == "online":
+            if not messagebox.askyesno(
+                "使用在线 API 识别？",
+                "将把所选文档的文字发送到：\n"
+                f"{active['base_url']}\n模型：{active['model']}\n\n"
+                "这会消耗你账号的 API 额度。是否继续？",
+                parent=self,
+            ):
+                return
+        if not self._confirm_discard():
+            return
+        initial = (
+            str(Path(self.session.source_path).parent)
+            if self.session is not None and self.session.source_path
+            else str(Path.home() / "Desktop")
+        )
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="选择要 AI 识别的题库文档（.docx / .doc / .pdf）",
+            initialdir=initial,
+            filetypes=[
+                ("支持的文档", "*.docx *.doc *.pdf"),
+                ("Word 文档", "*.docx *.doc"),
+                ("PDF 文档", "*.pdf"),
+                ("所有文件", "*.*"),
+            ],
+        )
+        if not path:
+            return
+        try:
+            settings.save(self.data_dir / "settings.json")
+            self.settings = settings
+        except Exception:
+            pass
+        self._start_ai_extract(Path(path), settings)
+
+    def _start_ai_extract(self, path: Path, settings: AppSettings) -> None:
+        if self._scanning:
+            return
+        if self.current_page != "review":
+            self.show_page("review")
+        self._scanning = True
+        self._scan_token += 1
+        token = self._scan_token
+        scan_queue: queue.Queue = queue.Queue()
+        self._scan_queue = scan_queue
+        cancel_event = threading.Event()
+        self._scan_cancel_event = cancel_event
+        self.progress_label.configure(text=f"正在启动 AI 并识别：{path.name} …")
+        self.progress_frame.grid(row=1, column=0, sticky="ew")
+        self.progress_bar.start(12)
+        self._update_toolbar_state()
+        self._set_status(f"正在用 AI 识别 {path.name} …")
+        self.update_idletasks()
+
+        def worker() -> None:
+            try:
+                config = config_from_settings(settings)
+                if settings.ai_backend == "local":
+                    from .. import llama_runtime
+
+                    process = llama_runtime.ensure_local_server(settings)
+                    if process is not None:
+                        self._llama_process = process
+                result = extract_file_with_ai(
+                    path,
+                    config,
+                    progress=lambda message: scan_queue.put(("progress", token, message)),
+                    cancel_event=cancel_event,
+                )
+                scan_queue.put(("done", token, result))
+            except Exception as exc:
+                scan_queue.put(("error", token, str(exc)))
+
+        threading.Thread(target=worker, daemon=True, name="lazyquiz-ai").start()
+        self.after(80, lambda: self._poll_scan(token))

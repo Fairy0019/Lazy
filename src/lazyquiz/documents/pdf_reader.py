@@ -1,8 +1,8 @@
 """PDF reader for text-layer PDFs (with tables when PyMuPDF can detect them).
 
-Pages without a text layer (scanned / photographed pages) are reported as a
-warning; OCR is an optional future add-on and is intentionally not part of the
-core install.
+Pages without a text layer (scanned / photographed pages) are sent to the
+optional RapidOCR backend when it is installed; otherwise they are reported as
+warnings so the user knows which pages need manual attention.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ..textnorm import normalize_line
 from .ir import Block, Document, TableBlock, TextBlock
+from .ocr import merge_ocr_lines, ocr_available, recognize_image
 
 try:  # PyMuPDF >= 1.24 exposes the canonical ``pymupdf`` module name
     import pymupdf
@@ -79,13 +80,24 @@ def _split_table_blocks(rows: list[list[str]], page_no: int, source: str) -> lis
     return blocks
 
 
-def read_pdf(path: str | Path) -> Document:
-    """Extract text blocks and tables from a PDF in page order."""
+def read_pdf(path: str | Path, *, ocr: bool | str = "auto") -> Document:
+    """Extract text blocks and tables from a PDF in page order.
+
+    Pages without a text layer are sent to the optional RapidOCR backend when
+    it is installed (``ocr="auto"`` / ``ocr=True``); otherwise they are
+    reported as warnings.
+    """
 
     path = Path(path)
     blocks: list[Block] = []
     empty_pages: list[int] = []
+    ocr_pages: list[int] = []
     warnings: list[str] = []
+    ocr_requested = not (
+        ocr is False or (isinstance(ocr, str) and ocr.strip().lower() in ("off", "none", "false", "0"))
+    )
+    ocr_missing = False
+    ocr_had_error = False
 
     try:
         document = pymupdf.open(str(path))
@@ -142,7 +154,30 @@ def read_pdf(path: str | Path) -> Document:
                 table_items.append((rect.y0, _split_table_blocks(rows, page_no, path.name)))
 
             if page_chars < 15 and not table_items:
-                empty_pages.append(page_no)
+                ocr_lines: list[str] = []
+                if ocr_requested:
+                    if ocr_available():
+                        try:
+                            pixmap = page.get_pixmap(dpi=200, alpha=False)
+                            ocr_lines = recognize_image(pixmap.tobytes("png"))
+                        except Exception as exc:
+                            ocr_had_error = True
+                            warnings.append(f"第 {page_no} 页 OCR 识别失败：{exc}")
+                    else:
+                        ocr_missing = True
+                if ocr_lines:
+                    blocks.append(
+                        TextBlock(
+                            text="\n".join(merge_ocr_lines(ocr_lines)),
+                            page=page_no,
+                            style="ocr",
+                            source=path.name,
+                        )
+                    )
+                    ocr_pages.append(page_no)
+                    page_chars += sum(len(line) for line in ocr_lines)
+                else:
+                    empty_pages.append(page_no)
 
             # Keep PyMuPDF's reading order for text blocks and slot tables in
             # at roughly their vertical position.
@@ -162,9 +197,16 @@ def read_pdf(path: str | Path) -> Document:
     if empty_pages:
         pages = "、".join(str(p) for p in empty_pages[:12])
         more = " 等" if len(empty_pages) > 12 else ""
+        if not ocr_requested:
+            suffix = "（OCR 已关闭，这些页需要人工处理）"
+        elif ocr_missing:
+            suffix = '；未安装 OCR 组件，运行 pip install "lazyquiz[ocr]" 后会自动识别。'
+        elif ocr_had_error:
+            suffix = "；OCR 处理这些页时出现问题，请检查上面的提示。"
+        else:
+            suffix = "；OCR 未能识别出文字，可能需要更清晰的扫描件。"
         warnings.append(
-            f"第 {pages}{more} 页几乎没有可提取的文字，可能是扫描页或图片页；"
-            "当前核心版本未集成 OCR，这些页需要人工处理。"
+            f"第 {pages}{more} 页几乎没有可提取的文字，可能是扫描页或图片页{suffix}"
         )
 
     return Document(
@@ -172,5 +214,5 @@ def read_pdf(path: str | Path) -> Document:
         source_path=str(path),
         format="pdf",
         warnings=warnings,
-        metadata={"pages": page_count, "empty_pages": empty_pages},
+        metadata={"pages": page_count, "empty_pages": empty_pages, "ocr_pages": ocr_pages},
     )

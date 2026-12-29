@@ -1,0 +1,52 @@
+name: Release Windows package
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install build + OCR dependencies
+        run: python -m pip install -e ".[ocr,build]"
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Build package (with OCR)
+        run: python scripts/build_windows.py
+
+      - name: Smoke test the packaged app
+        shell: pwsh
+        run: |
+          $exe = "dist/LazyQuiz/LazyQuiz.exe"
+          $data = Join-Path $env:RUNNER_TEMP "lazy-ui-data"
+          $p = Start-Process -FilePath $exe -ArgumentList "--smoke-test", "--data-dir", $data -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "GUI smoke test failed with exit code $($p.ExitCode)" }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LazyQuiz-windows-x64
+          path: dist/LazyQuiz-v*-windows-x64.zip
+
+      - name: Attach to GitHub release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/LazyQuiz-v*-windows-x64.zip
+          generate_release_notes: true

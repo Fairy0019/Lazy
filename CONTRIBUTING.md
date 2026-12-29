@@ -35,7 +35,13 @@ python -m venv .venv
    - 状态机、作用域、题型与答案归一化 → `src/lazyquiz/parser.py`
    - 输出格式与校验 → `src/lazyquiz/schema.py`
    - 审校编辑与实时校验 → `src/lazyquiz/review.py`
-   - 审校工作台界面 → `src/lazyquiz/gui/app.py`
+   - 审校工作台界面 → `src/lazyquiz/gui/app.py`（主窗口 / 审校页）
+   - 学习页面（首页 / 考试 / 题库 / 错题本 / 历史 / 设置）→ `src/lazyquiz/gui/study_pages.py`
+   - 刷题窗口 / 结果 / 预览 → `src/lazyquiz/gui/study_window.py`
+   - 刷题引擎逻辑 → `src/lazyquiz/study.py`；历史与错题本 → `src/lazyquiz/history.py`；题库管理 → `src/lazyquiz/library.py`
+   - AI 识别 / 本地运行时 → `src/lazyquiz/ai.py`、`src/lazyquiz/llama_runtime.py`
+   - 扫描版 PDF OCR → `src/lazyquiz/documents/ocr.py`、`pdf_reader.py`
+   - 打包 → `scripts/build_windows.py`、`packaging/`
 3. 尽量保持规则保守：宁可把不确定的行留给人工 / 后续 AI 兜底，也不要错误拆题或串答案；
 4. 新诊断请使用清晰的 `Issue.code` 与面向用户的中文 `message`；
 5. 更新文档（README / docs/format.md）中与行为相关的部分。
@@ -77,3 +83,19 @@ $env:LAZY_TEST_GUI = "1"
 该测试会真实创建审校窗口，完成“打开缺答案文档 → 勾选答案 → 保存 JSON → 切换题型”的流程（原生文件对话框会被 mock）。CI 默认跳过 GUI 与 Word 测试。
 
 手动冒烟：`python -m lazyquiz.gui --smoke-test` 会打开窗口并在约 1 秒后自动关闭。
+
+## 打包 Windows 版本
+
+```powershell
+.\.venv\Scripts\python -m pip install -e ".[ocr,build]"
+.\.venv\Scripts\python scripts\build_windows.py
+```
+
+输出 `dist\LazyQuiz\LazyQuiz.exe` 与 `dist\LazyQuiz-v0.6.0-windows-x64.zip`。构建后建议执行：
+
+```powershell
+dist\LazyQuiz\LazyQuiz.exe --smoke-test --data-dir "$env:TEMP\lazy-smoke"
+dist\LazyQuiz\LazyQuiz.exe --diagnose-out "$env:TEMP\lazy-diag.json"
+```
+
+`--no-ocr` 生成不含 OCR 的精简包；`--skip-zip` 只构建目录。模型文件（约 5GB）不随包分发，按 `ai-pack/README.md` 放置。

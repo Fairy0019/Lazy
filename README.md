@@ -1,39 +1,55 @@
-# Lazy · 离线题库提取与刷题助手
+# Lazy · 离线题库与刷题助手
 
 [![CI](https://github.com/Fairy0019/Lazy/actions/workflows/ci.yml/badge.svg)](https://github.com/Fairy0019/Lazy/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue.svg)](pyproject.toml)
 
-把老师发的 `.docx` / `.doc` / `.pdf` 题库，在**不联网**的情况下，变成结构化的、可以练习的 JSON。
+把老师发的 `.docx` / `.doc` / `.pdf` 题库，在**不联网**的情况下，变成可审校、可刷题的本地题库。
 
-> **项目状态：v0.2.0。** 核心提取引擎 + 桌面审校工作台（tkinter）已可用；刷题引擎、本地 AI 兜底与 OCR 在路线图中，见 [docs/roadmap.md](docs/roadmap.md)。
+> **v0.6.0**：完整离线产品已完成 —— 文档提取与审校、本地题库、六种刷题模式、模拟考试、错题本、历史记录、可选本地 AI 兜底、扫描版 PDF 的 OCR，以及 Windows 免安装打包。
+
+![首页](docs/images/home.png)
 
 ## 为什么是 Lazy
 
-- **离线优先**：核心链路（读文档 → 规则解析 → 输出 JSON）全部在本机完成，不发送任何数据，也不需要 API Key。
-- **规则驱动，而不是“AI 一把梭”**：题号、选项、答案表、章节/题型作用域这些结构问题用确定性规则解决——快、免费、可测试、可复现。
-- **本地 AI 只是可选兜底**：为排版混乱、规则失败的个别分块预留本地模型（llama.cpp + 8B 级模型）与可选在线 API；**绝不拿模型猜答案**。
-- **面向非计算机专业同学**：最终形态是双击即用的 Windows 桌面应用；命令行只是核心里程碑。
-- **开源**：MIT 协议，欢迎贡献题库样本与解析规则。
+- **离线优先**：核心链路（读文档 → 规则解析 → 审校 → 刷题 → 错题 / 历史）全部在本机完成，不联网、无遥测、不需要账号。
+- **规则驱动，而不是“AI 一把梭”**：题号、选项、答案表、章节 / 题型作用域这些结构问题用确定性规则解决——快、免费、可测试、可复现。
+- **本地 AI 只是可选兜底**：为排版混乱、规则失败的文档预留了本地模型（llama.cpp / Ollama 的 OpenAI 兼容接口）与可选在线 API；**绝不拿模型猜答案**。
+- **面向非计算机专业同学**：一个窗口、七个页面；双击即用的 Windows 包；命令行只是给开发者和脚本用的附加入口。
+- **开源**：MIT 协议，欢迎贡献脱敏题库样本与解析规则。
 
-## 当前能做什么（v0.2.0）
+## 功能清单（v0.6.0）
 
-| 能力 | 状态 |
+| 模块 | 能力 |
 |---|---|
-| **桌面审校工作台**（tkinter）：打开文档、提示清单跳转、逐题编辑、实时校验、保存 JSON | ✅ |
-| `.docx` 解析（段落、表格、自动编号还原：`1.` / `（一）` / `第一章` 等） | ✅ |
-| `.doc` 解析（调用本机 Word COM 或 LibreOffice 离线转换，不联网） | ✅ 需要安装 Word 或 LibreOffice |
-| PDF（文字层）解析 + 表格识别 | ✅ |
-| 扫描版 PDF | ⚠️ 检测到无文字页并提示；OCR 见路线图 |
-| 题型：单选 / 多选 / 判断 | ✅ |
-| 答案：行内 `答案：`、`解析：`，节末 / 章末 / 文末答案表 | ✅ |
-| 答案表：`1.A 2.B`、`1.AB`、`1-5 DCBAA`、`答案：1.B`、`1.A|2.B`、表格题号/答案行 | ✅ |
-| 章节 + 题型作用域；每章题号从 1 开始；跳过主观题部分 | ✅ |
-| 缺答案 / 答案越界 / 题型不符等提示与人工核对清单 | ✅ |
-| 刷题模式、错题本、历史记录 | 🚧 v0.3 |
-| 本地 AI 兜底、OCR、在线 API | 🚧 后续里程碑 |
+| **导入与审校** | 打开 `.docx` / `.doc` / `.pdf`（文字层）；后台线程解析、进度条、可取消；提示清单点击跳题；逐题编辑题型 / 章节 / 题干 / 选项 / 答案 / 解析；添加 / 删除选项自动重排字母；实时校验；保存为 JSON；完整题库自动加入本地题库列表 |
+| **文档读取** | `.docx` 段落 / 表格 / Word 自动编号还原；`.doc` 离线转换（LibreOffice → Word COM → PowerShell Word COM）；PDF 文字层与表格（自动修复表格吞行） |
+| **规则解析** | 章节 / 题型 / 题号 / 选项（含 `A鸦片战争`、同一行多选项、`（A）甲`）/ 行内 `答案：`、`解析：` / 章节末、节末、文末答案表 / 表格答案；跳过 `主观题` 等非客观题部分 |
+| **题库管理** | 本地题库目录（按用户数据目录保存）；导入 JSON、查看题目、删除、打开文件夹；格式错误文件单独提示 |
+| **刷题模式** | 快速练习（选择即判、自动下一题）、顺序练习、随机练习、模拟考试、错题练习、背题模式 |
+| **模拟考试** | 多选题库（可多选）、题型筛选、题量、限时（到点自动交卷）；交卷后统一判分；未作答计错并进入错题本 |
+| **错题本** | 记录最近一次作答错误的题；做对后自动移出；累计答错次数；一键重练 |
+| **历史记录** | SQLite 本地保存每次练习 / 考试；双击查看逐题结果、你的答案与正确答案 |
+| **本地 AI 兜底（可选）** | 调用 OpenAI 兼容 `/chat/completions`：本地 llama-server / Ollama 或在线 API；“AI 识别文档…”入口；分块、失败续跑、逐段进度、取消；结果仍走同一套校验与人工审校 |
+| **OCR（可选）** | RapidOCR（ONNX，CPU 可跑）自动识别没有文字层的 PDF 页面；检测被识别为扫描页的页面并提示；`--no-ocr` 可关闭 |
+| **打包分发** | PyInstaller onedir + 图标 + 版本资源；`LazyQuiz-v0.6.0-windows-x64.zip`（含 OCR）；GitHub Actions 构建与发布工作流 |
+
+| 首页 | 审校工作台 | 刷题 |
+|---|---|---|
+| ![首页](docs/images/home.png) | ![审校](docs/images/review-workbench.png) | ![刷题](docs/images/study.png) |
 
 ## 快速开始
+
+### 方式 A：Windows 免安装包（推荐给同学）
+
+1. 下载 / 解压 `LazyQuiz-v0.6.0-windows-x64.zip`（完整离线包，约 180MB，已包含 OCR）。
+2. 双击 `LazyQuiz.exe`。**不要只把 exe 单独拿出去**，旁边的 `_internal` 文件夹是运行必需的。
+3. 数据保存在 `%APPDATA%\LazyQuiz`（题库、`history.db`、`settings.json`），不写注册表，不联网。
+4. 未签名的 exe 可能触发 Windows SmartScreen：点“更多信息 → 仍要运行”。
+
+> 完整包内含的本地 AI 模型**不由仓库分发**（约 5GB）。需要离线 AI 识别时，按 [ai-pack/README.md](ai-pack/README.md) 把 `llama-server` 与 GGUF 模型放进 exe 旁边的 `ai-pack\`，或在“设置”里填写已有 Ollama / llama-server 地址。
+
+### 方式 B：源码运行
 
 环境：Python 3.11+（Windows 10/11 优先）。
 
@@ -41,102 +57,71 @@
 git clone https://github.com/Fairy0019/Lazy.git
 cd Lazy
 python -m venv .venv
-.\.venv\Scripts\python -m pip install -e ".[dev]"
+.\.venv\Scripts\python -m pip install -e ".[dev,ocr]"   # 不需要 OCR 可去掉 ocr
 ```
 
-### 桌面审校工作台（推荐）
-
-![审校工作台界面](docs/images/review-workbench.png)
+启动应用（统一窗口：刷题 + 审校 + 设置）：
 
 ```powershell
-# 打开审校工作台，在里面选择文档
-lazyquiz gui
-
-# 或者直接指定要打开的文档
-lazyquiz gui examples\demo_bank.docx
-
-# 等价的模块入口
-python -m lazyquiz.gui examples\demo_bank.docx
+lazyquiz gui                      # 或 lazyquiz-gui / python -m lazyquiz.gui
+lazyquiz gui examples\demo_bank.docx   # 直接打开一份文档进入审校
 ```
 
-工作台流程（只需要鼠标，也支持快捷键）：
-
-1. **选择文档**：点击“打开文档…”或空状态里的“选择文档…”，支持 `.docx` / `.doc` / `.pdf`；也可以直接“打开示例题库”体验。大文档在后台线程解析，进度条可取消。
-2. **处理待处理提示**：左侧列出所有提示（缺答案、答案越界、题型不符等），点击任意一条直接跳到对应题目。
-3. **逐题核对与修改**：改题型、章节、题干、选项文字、解析；用“正确”勾选框标记答案（单选只能选一个、多选可多选、判断题直接选“对/错”）；可添加 / 删除选项（自动重新编号并同步答案）。所有修改实时生效，提示随内容自动重算。
-4. **保存为 JSON**：点击右上角“保存为 JSON…”。如果还有缺答案等提示，会先确认是否保存为草稿；结构错误（例如只有 1 个选项）会被拦下并跳到出错题目。
-
-快捷键：`Ctrl+O` 打开文档、`Ctrl+S` 保存、`Alt+←/→` 上一题 / 下一题；左侧题目列表支持搜索、按题型筛选和“只看待处理”。
-
-### 命令行
-
-扫描一份题库：
+命令行（可选）：
 
 ```powershell
 lazyquiz scan examples\demo_bank.docx -o examples\demo_bank.json
-```
-
-输出类似：
-
-```
-已生成草稿：examples\demo_bank.json
-共 8 题（单选 4 / 多选 1 / 判断 3），已填答案 8，缺答案 0，提示 0 条。
-全部题目已识别到答案，可以直接使用。
-```
-
-其他用法：
-
-```powershell
-# 默认输出到输入文件旁边：<文件名>.lazy.json
-lazyquiz scan 我的题库.docx
-
-# JSON 输出到标准输出，提示走 stderr（方便管道 / 脚本）
-lazyquiz scan 我的题库.pdf -o - > bank.json
-
-# 覆盖题库名称
-lazyquiz scan 毛概题库.docx --name "毛概期末题库"
-
-# 校验题库 JSON
+lazyquiz scan 扫描版题库.pdf --no-ocr     # 关闭 OCR（默认在安装 rapidocr 时自动启用）
 lazyquiz validate examples\demo_bank.json
+lazyquiz gui --help
 ```
 
-退出码：`0` 全部识别成功；`2` 已生成草稿但仍有需要人工检查的提示；`1` 失败（文件不支持、没有识别到题目等）。
+`scan` 退出码：`0` 全部识别成功；`2` 已生成草稿但有需要人工检查的提示；`1` 失败。
+
+## 使用指南
+
+1. **导入文档**：左侧点“导入审校” → “打开文档…”（或“AI 识别文档…”）。解析完成后左侧列出待处理提示，点击任意提示跳到对应题目。
+2. **审校保存**：修改题干 / 选项 / 勾选答案 / 解析 / 题型 / 章节。内容类提示实时更新；解析器的建议类提示可点“已核对，忽略此项提示”。全部提示处理完后点“保存为 JSON…”：完整题库默认保存到本地题库目录并自动加入题库列表；仍有缺答案时只能另存为草稿（不会进入题库，避免错误题库被拿来刷题）。
+3. **开始练习**：首页选择题库与模式（快速 / 顺序 / 随机 / 错题 / 背题），右上角设置本次题量（0 = 全部）。快速练习选择即判并约 1 秒后自动进入下一题；多选需要点“确认作答”。
+4. **组卷考试**：左侧多选题库（Ctrl 多选），右侧勾选题型、题量、时长（0 = 不限时）→ “开始考试”。交卷或时间到统一判分，未作答计错并进入错题本。
+5. **错题本 / 历史记录**：错题本列出最近一次作答错误的题，做对后自动移出，可一键重练；历史记录双击查看逐题详情。
+6. **设置**：配置本地 AI、在线 API（可选）与数据目录。
+
+快捷键：`Ctrl+O` 打开文档（审校）、`Ctrl+S` 保存（审校）、`Alt+←/→` 审校中上/下一题。
+
+## AI 识别（可选增强，v0.4）
+
+- 规则解析永远是主路径；只有你在审校页显式点击 **“AI 识别文档…”** 才会调用模型。
+- 支持两种后端（在“设置 → AI 识别”里选择并填写）：
+  - **本地 AI（默认，可完全离线）**：任意 OpenAI 兼容的本地服务，例如
+    - Ollama：`http://127.0.0.1:11434/v1`，模型 `qwen3:8b`（先运行 `ollama serve`）；
+    - llama-server：`http://127.0.0.1:8080/v1`。如果留空可执行文件路径，程序会自动在应用旁 `ai-pack\` 里查找 `llama-server` 和 `models\*.gguf` 并启动（需要 8GB 显存以上；建议 Qwen3-8B Q4_K_M，关闭 thinking）。
+  - **在线 API（可选）**：默认示例为 DeepSeek（`https://api.deepseek.com/v1`，`deepseek-chat`）；调用前会弹窗确认将把文档文字发送到该地址，费用按你的账号结算。
+- 模型只负责“照录抽取”：提示词强制不推测答案；原文无答案时 `answer` 留空并进入人工审校；所有 AI 结果都经过与规则解析相同的归一化、校验与审校界面。
+- 调用按题目边界分块（约 4000 字 / 块），逐块显示进度，可取消；单块失败不会中断其它块，失败详情作为提示列出；全部失败时给出可读错误。
+- 首次使用请点“测试本地连接 / 测试在线连接”。未配置好时点击“AI 识别文档…”会引导去设置页。
+
+> 说明：仓库与默认安装包**不包含**模型文件或 `llama-server`。本地 AI 路径已在测试中用兼容 OpenAI 协议的模拟服务验证；真实模型的硬件与耗时请参考 [docs/roadmap.md](docs/roadmap.md) 的预算（8GB 显存档位）。
+
+## OCR（扫描版 PDF，v0.5）
+
+- 安装 `.[ocr]`（或使用完整离线包）后，PDF 中没有文字层的页面会自动用 **RapidOCR**（ONNX，CPU）识别；识别结果会与文字层页面一起进入解析。
+- OCR 会尽量合并被拆开的题号 / 选项标记（如 `"1."` + `"题干"`、`"A."` + `"选项"`），但识别错误（漏字、符号误读）仍需在审校界面人工核对；**这是有意设计**，不会靠猜补全。
+- 未安装 OCR 组件或识别不到文字的页面会在提示清单中列出页码；`--no-ocr` 可在命令行关闭 OCR。
+- 已知限制：复杂双栏、手写批注、公式、图片型选项不在保证范围内。
 
 ## 支持的输入与排版
 
-### `.docx`
+- 输入仅支持 `.docx` / `.doc` / `.pdf`；主观题（填空、简答、论述、材料分析等）不提取，遇到 `二、主观题` 等标题自动跳过，直到下一章节 / 题型 / 答案部分。
+- `.docx`：段落、表格按顺序读取；还原 Word 自动编号（`1.`、`（一）`、`A.`、中文数字 `第一章` 等）；暂不支持 `w:txbxContent` 文本框、艺术字、批注、OMML 公式。
+- `.doc`：离线转换（LibreOffice headless → Word COM（pywin32）→ PowerShell Word COM）；需要本机安装 LibreOffice 或 Microsoft Word。
+- PDF：文字层与表格；无文字层页自动 OCR（若已安装）。
+- 题号：`1.`、`1、`、`1）`、`第1题`，以及 `2.1938年……` / `11.20世纪50年代……`；还有题号与题干粘连的笔误 `2标志着……`（仅上一题已有选项时启用）。
+- 选项：`A.`、`A、`、`A）`、`A．`、`（A）`，以及无分隔符的 `A鸦片战争`；支持同一行多个选项和空选项标记后换行。
+- 答案：行内 `答案：A`、`【答案】A`、`正确答案：AB`、`答案：对/√/×/T/F`、`答案：A 解析：…`；答案表支持 `1.A 2.B`、`1.AB`、`1-5 DCBAA`、`答案：1.B`、`1.A|2.B`、笔误 `17B.`，以及表格题号-答案行 / 范围表 / 两列行；支持章末、节末、文末答案表，按章节和题型作用域匹配（每章题号从 1 开始也不串）。
+- 缺答案 / 答案越界 / 题型冲突 / 选项重复：一律以提示列出，不猜测、不静默丢题。
 
-- 正文段落与表格按文档顺序读取；
-- **还原 Word 自动编号**（`1.`、`（1）`、`A.`、`第一章` 等）——直接读 `paragraph.text` 是拿不到这些编号的；
-- 暂不支持：文本框（`w:txbxContent`）、艺术字、批注、公式（OMML）。如果题目放在文本框中，请先复制到正文或转成纯文本。
-
-### `.doc`
-
-- 离线转换后按 `.docx` 解析，依次尝试：LibreOffice headless → Word COM（pywin32）→ PowerShell Word COM；
-- 需要本机安装 **LibreOffice** 或 **Microsoft Word**；也可以直接用 Word 手动另存为 `.docx`。
-
-### `.pdf`
-
-- 文字层 PDF：PyMuPDF 抽取文本块与表格；
-- 无文字页（扫描 / 图片页）会列在提示中，当前不自动 OCR，需要人工处理；
-- 双栏排版、手写批注、公式仍属于已知限制。
-
-### 题目排版约定
-
-- 题号：`1.`、`1、`、`1）`、`第1题`，以及紧贴年份的 `2.1938年……` / `11.20世纪50年代……`；
-- 选项：`A.`、`A、`、`A）`、`A．`、`（A）`，以及没有分隔符的 `A鸦片战争`；支持同一行多个选项（`A. 甲 B. 乙 C. 丙 D. 丁`）和空选项标记后换行继续；
-- 题型小节：`一、单选题`、`（二）多项选择题`、`三、判断题` 等（没有小节时会自动推断）；
-- 章节：`第一章 …`、`第一节 …`、`专题一 …`、`导论` 等；
-- 答案：
-  - 行内：`答案：A`、`【答案】A`、`正确答案：AB`、`答案：对` / `√` / `×` / `T` / `F`、`答案：A 解析：…`；
-  - 答案表：文末、每章末尾、每题之后均可；支持按章节、按题型分组，支持章内题号重新从 1 开始；
-  - 表格：`题号 | 1 | 2 | 3` + `答案 | A | B | C`、`题号 | 1-5 | 6-10` + `答案 | ABCDE | …`、两列 `1 | A` 行、或每行 `1.A | 2.B`；
-- 不识别填空题、简答题、论述题等主观题；遇到 `二、主观题` 等标题会自动跳过，直到下一个章节 / 选择题部分 / 答案部分；
-- 原文档缺少答案时不会猜测：题目会保留为空答案，并在提示清单里列出。
-
-> 实战验证：一份 311 题的真实《毛中特》题库（9 个章节、选择题与主观题混排、章末答案表、多种排版变体）可被完整识别：311 题全部拿到答案，0 条提示（该题库不随仓库分发）。
-
-更完整的格式说明见 [docs/format.md](docs/format.md)。
+> 实战验证：一份 311 题的真实《毛中特》题库（9 章、主客观混排、章末答案表、多种排版变体）被完整识别为 311 题（单选 195 / 多选 116），311/311 有答案，0 条提示；该题库不随仓库分发。
 
 ## 题库 JSON（schema_version 1.0）
 
@@ -148,7 +133,7 @@ lazyquiz validate examples\demo_bank.json
     "subject": "",
     "description": "",
     "source_file": "原文件名.docx",
-    "generator": "lazyquiz 0.2.0"
+    "generator": "lazyquiz 0.6.0"
   },
   "questions": [
     {
@@ -164,82 +149,95 @@ lazyquiz validate examples\demo_bank.json
 }
 ```
 
-- `type`：`single` / `multiple` / `judge`；
-- 判断题固定 `A` = 对、`B` = 错，`options` 可省略；
-- 多选题 `answer` 列出全部正确选项；`analysis`、`chapter` 可为空字符串；可选 `tags`、`difficulty`（1–5）；
-- 该格式与常见的 schema 1.0 刷题题库兼容，方便后续接入刷题界面或现有工具。
+- `type`：`single` / `multiple` / `judge`；判断题固定 `A`=对、`B`=错，`options` 可省略；
+- 多选题 `answer` 列出全部正确选项；`analysis`、`chapter` 可为空；可选 `tags`、`difficulty`（1–5）；
+- 与常见 schema 1.0 刷题题库兼容；完整字段说明见 [docs/format.md](docs/format.md)。
 
 ## 项目结构
 
 ```
 src/lazyquiz/
-  documents/
-    ir.py           与格式无关的块级中间表示（TextBlock / TableBlock）
-    docx_reader.py  DOCX 读取 + Word 自动编号还原
-    doc_convert.py  .doc → .docx 离线转换（LibreOffice / Word COM）
-    pdf_reader.py   PDF 文字层与表格提取
-    loader.py       按扩展名分发
-  patterns.py       行级识别器（章节 / 题型 / 题号 / 选项 / 答案 / 解析）
-  answer_key.py     答案行与答案表识别
-  parser.py         状态机 + 答案作用域索引 + 题目定型
-  schema.py         数据模型、JSON 校验、稳定题目 key
-  pipeline.py       文件 → 结果（bank + 提示）
-  review.py         审校会话模型（编辑、实时重算提示、保存校验；不依赖 Tk）
-  cli.py            命令行
+  documents/          文档 → 块级 IR
+    docx_reader.py    DOCX 读取 + Word 自动编号还原
+    doc_convert.py    .doc → .docx 离线转换（LibreOffice / Word COM）
+    pdf_reader.py     PDF 文字层、表格与（可选）OCR 调度
+    ocr.py            RapidOCR 适配 + OCR 行修复
+    loader.py         按扩展名分发
+  patterns.py         行级识别（章节 / 题型 / 跳过主观题 / 题号 / 选项 / 答案 / 解析）
+  answer_key.py       答案行与答案表识别
+  parser.py           状态机 + 答案作用域索引 + 题目定型
+  schema.py           数据模型、JSON 校验、稳定题目 key
+  pipeline.py         文件 → 结果（bank + 提示）
+  review.py           审校会话模型（不依赖 Tk）
+  storage.py          用户数据目录 / 路径工具
+  library.py          本地题库管理（导入 / 扫描 / 去重 / 删除）
+  history.py          SQLite 历史记录与错题本
+  study.py            刷题 / 考试会话引擎（纯逻辑）
+  settings.py         AI / 偏好设置持久化
+  ai.py               AI 识别（OpenAI 兼容接口、分块、提示词、校验）
+  llama_runtime.py    可选本地 llama-server 自动发现与启动
+  cli.py              命令行（scan / validate / gui）
   gui/
-    app.py          tkinter 审校工作台（唯一界面代码）
-docs/               架构、格式与路线图
-examples/           示例题库（docx 与生成的 json）
-tests/              单元测试与集成测试（pytest）；GUI / Word 集成测试为可选项
+    app.py            LazyApp 主窗口 + 内嵌审校工作台
+    study_pages.py    首页 / 组卷考试 / 题库 / 错题本 / 历史 / 设置
+    study_window.py   刷题窗口、结果窗口、题库预览
+    theme.py          配色与 Tk 小工具
+ai-pack/              可选本地 AI 增强包说明（模型不随仓库分发）
+packaging/            PyInstaller 入口与版本资源
+scripts/build_windows.py  Windows 打包脚本
+docs/                 截图、架构、格式、路线图
+examples/             示例题库（docx 与生成的 json）
+tests/                单元测试 + 可选 GUI / Word 集成测试
 ```
 
-设计细节见 [docs/architecture.md](docs/architecture.md)。
+设计细节见 [docs/architecture.md](docs/architecture.md)，完整路线与决策见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 开发与测试
+## 开发、测试与打包
 
 ```powershell
-.\.venv\Scripts\python -m pytest -q
-.\.venv\Scripts\python -m ruff check src tests
+.\.venv\Scripts\python -m pytest -q              # 核心测试（152+ 用例）
+.\.venv\Scripts\python -m ruff check src tests   # 代码检查
 ```
 
-可选的集成测试（CI 默认跳过）：
+可选的本地集成测试（CI 默认跳过）：
 
 ```powershell
-# 需要本机 Microsoft Word，较慢
-$env:LAZY_TEST_WORD = "1"
-.\.venv\Scripts\python -m pytest tests\test_word_integration.py -q
+# 需要桌面环境：真实驱动 GUI 完成“打开→修复→保存→练习→历史”
+$env:LAZY_TEST_GUI = "1"; .\.venv\Scripts\python -m pytest tests\test_gui_smoke.py -q
 
-# 需要桌面环境：真实驱动审校工作台完成打开→修复→保存全流程
-$env:LAZY_TEST_GUI = "1"
-.\.venv\Scripts\python -m pytest tests\test_gui_smoke.py -q
+# 需要本机 Microsoft Word：.doc 转换
+$env:LAZY_TEST_WORD = "1"; .\.venv\Scripts\python -m pytest tests\test_word_integration.py -q
 ```
 
-欢迎贡献：最有价值的是**脱敏后的真实题库样本**（或由其构造的最小复现）+ 对应的单元测试。见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+Windows 打包：
 
-## 路线图
+```powershell
+.\.venv\Scripts\python -m pip install -e ".[ocr,build]"
+.\.venv\Scripts\python scripts\build_windows.py          # 含 OCR；--no-ocr 生成精简包；--skip-zip 不压缩
+# 输出：
+#   dist\LazyQuiz\LazyQuiz.exe
+#   dist\LazyQuiz-v0.6.0-windows-x64.zip
+```
 
-- ✅ **v0.2 审校工作台**：tkinter 桌面 GUI（零新增依赖）——选择文档、后台解析与取消、统计与提示列表、点击提示跳转、逐题编辑、实时校验、保存 JSON / 草稿确认。
-- **v0.3 刷题引擎（下一步）**：快速 / 顺序 / 随机 / 模拟考试 / 错题本 / 背题模式，SQLite 本地记录。
-- **v0.4 本地 AI 兜底（可选增强包）**：`llama-server` + 8B 级中文模型（如 Qwen3-8B，Q4_K_M，8GB 显存），只对规则解析失败的区块做受约束的 JSON 抽取；显存不够自动退回规则模式。
-- **v0.5 OCR**：扫描版 PDF / 图片页（RapidOCR，CPU 可跑）。
-- **v0.6 可选在线 API + 打包分发**：完整离线包与精简包；不要求同学安装 Python 或任何运行时。
-
-详细的硬件 / 时间预算见 [docs/roadmap.md](docs/roadmap.md)。
+- 打包为 PyInstaller `--onedir --windowed`，含图标、版本资源、示例题库、文档、`ai-pack/README.md` 与 OCR 模型/运行库。
+- `.github/workflows/release.yml`：手动触发或推送 `v*` 标签时在 windows-latest 上测试、打包、冒烟测试并上传制品（标签构建会附加到 GitHub Release）。
+- 运行时可用 `LazyQuiz.exe --diagnose-out report.json` 自检（版本、示例解析、OCR 是否可用及 OCR 实测）。
+- 注意：PyInstaller 产物未做代码签名，分发时提醒同学 SmartScreen 提示。
 
 ## 数据与隐私
 
-- 核心提取完全在本机完成，**不联网、无遥测**；
-- `.doc` 转换通过本机安装的 Word / LibreOffice 完成；
-- 未来的在线 API 功能必须由用户主动填写 Key 才会发送文本，默认关闭，发送前会明确提示。
+- 核心提取、审校、题库、刷题记录、错题本全部保存在本机 `%APPDATA%\LazyQuiz`（可用 `LAZYQUIZ_DATA_DIR` 或 `--data-dir` 覆盖），不联网、无遥测。
+- `.doc` 转换通过本机安装的 Word / LibreOffice 完成。
+- AI 识别只在用户主动点击时触发：默认连接本机地址；选择在线 API 时会先弹窗确认，并只把所选文档文字发送到用户填写的服务商。
+- API Key 仅保存在本机 `settings.json`（明文），请勿把该文件分享给他人。
 
-## 已知限制（v0.2.0）
+## 已知限制（v0.6.0）
 
-- 扫描版 PDF 尚未 OCR；
-- 审校工作台只负责“文档 → 可练习 JSON”，刷题界面尚未开始（v0.3）；
-- GUI 为浅色主题，暂未做深色模式与小屏触控优化；
-- 规则解析无法覆盖极度混乱的自由排版（多栏混合、题目与选项穿插表格、题号缺失），这些将留给后续本地 AI 兜底；
-- 公式、图片型选项、`w:txbxContent` 文本框不解析；
-- 只有经过测试的排版才能保证高准确率；遇到未覆盖排版时，请按 [CONTRIBUTING.md](CONTRIBUTING.md) 提交最小复现。
+- 本地 AI 需要用户自备 `llama-server` / Ollama 或使用在线 API；仓库不分发模型。低配电脑建议仅用规则 + OCR，或在线 API。
+- OCR 为尽力而为：清晰扫描件效果较好，复杂版面、手写、公式与图片型选项可能出错，需要人工审校。
+- GUI 为浅色主题；仅提供 Windows 打包（源码可在其它桌面系统运行）。
+- 主观题不提取；不支持除 `.docx` / `.doc` / `.pdf` 外的输入格式。
+- 题库 JSON 中 API Key / 设置不做加密；内存占用随题库大小增长（万题级无压力）。
 
 ## License
 

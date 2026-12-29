@@ -68,8 +68,13 @@ def extract_document(document: Document, *, bank_name: str | None = None) -> Ext
     )
 
 
-def extract_file(path: str | Path, *, bank_name: str | None = None) -> ExtractionResult:
+def extract_file(
+    path: str | Path,
+    *,
+    bank_name: str | None = None,
+    ocr: bool | str = "auto",
+) -> ExtractionResult:
     """Load a ``.docx`` / ``.doc`` / ``.pdf`` file and extract its questions."""
 
-    document = load_document(path)
+    document = load_document(path, ocr=ocr)
     return extract_document(document, bank_name=bank_name)

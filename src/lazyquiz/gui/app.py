@@ -20,31 +20,34 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 from .. import __version__
+from ..history import HistoryStore
+from ..library import BankLibrary
 from ..pipeline import ExtractionResult, extract_file
 from ..review import ReviewSession, SaveValidationError
 from ..schema import TYPE_LABELS, Option
-
-# ---------------------------------------------------------------------------
-# Palette / constants
-# ---------------------------------------------------------------------------
-
-BG = "#f4f6fa"
-SURFACE = "#ffffff"
-BORDER = "#e2e8f0"
-TEXT = "#111827"
-MUTED = "#6b7280"
-PRIMARY = "#2563eb"
-PRIMARY_HOVER = "#1d4ed8"
-PRIMARY_SOFT = "#eaf2ff"
-PRIMARY_DARK = "#1d4ed8"
-SUCCESS = "#15803d"
-SUCCESS_SOFT = "#e8f7ee"
-WARNING = "#b45309"
-WARNING_SOFT = "#fff4e5"
-DANGER = "#dc2626"
-DANGER_SOFT = "#fdecec"
-HEADER_BG = "#f8fafc"
-SELECT_BG = "#dbeafe"
+from ..settings import AppSettings
+from ..storage import example_path, resolve_data_dir, safe_filename
+from .study_pages import StudyPagesMixin
+from .theme import (
+    BG,
+    BORDER,
+    DANGER,
+    DANGER_SOFT,
+    HEADER_BG,
+    MUTED,
+    PRIMARY,
+    PRIMARY_DARK,
+    PRIMARY_HOVER,
+    PRIMARY_SOFT,
+    SELECT_BG,
+    SUCCESS,
+    SUCCESS_SOFT,
+    SURFACE,
+    TEXT,
+    WARNING,
+    WARNING_SOFT,
+    apply_icon,
+)
 
 TYPE_FILTERS = {"全部题型": None, "单选": "single", "多选": "multiple", "判断": "judge"}
 TYPE_KEYS = ("single", "multiple", "judge")
@@ -72,14 +75,7 @@ def _short(text: str, limit: int = 46) -> str:
 
 
 def _example_path() -> Path | None:
-    candidates = [
-        Path(__file__).resolve().parents[3] / "examples" / "demo_bank.docx",
-        Path.cwd() / "examples" / "demo_bank.docx",
-    ]
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate
-    return None
+    return example_path()
 
 
 # ---------------------------------------------------------------------------
@@ -87,8 +83,17 @@ def _example_path() -> Path | None:
 # ---------------------------------------------------------------------------
 
 
-class ReviewApp(tk.Tk):
-    def __init__(self, initial_path: str | Path | None = None, smoke_test: bool = False) -> None:
+class LazyApp(StudyPagesMixin, tk.Tk):
+    """Unified window: study pages (home/exam/banks/wrong/history/settings) +
+    the embedded document review workbench (``导入审校``)."""
+
+    def __init__(
+        self,
+        initial_path: str | Path | None = None,
+        smoke_test: bool = False,
+        data_dir: str | Path | None = None,
+        initial_page: str | None = None,
+    ) -> None:
         _enable_dpi_awareness()
         super().__init__()
         self.scale = max(1.0, self.winfo_fpixels("1i") / 96.0)
@@ -98,7 +103,22 @@ class ReviewApp(tk.Tk):
             pass
         self.family = self._pick_font_family()
 
-        # Session state ------------------------------------------------
+        # Local data services ------------------------------------------
+        self.data_dir = resolve_data_dir(data_dir)
+        self.library = BankLibrary(self.data_dir / "banks")
+        self.history = HistoryStore(self.data_dir / "history.db")
+        self.settings = AppSettings.load(self.data_dir / "settings.json")
+        self.banks: list = []
+        self.invalid_banks: list = []
+        self.home_selected_bank_file: str | None = None
+        self._exam_preselect_file: str | None = None
+        self._study_window = None
+        self._result_window = None
+        self._llama_process = None
+        self._scan_cancel_event: threading.Event | None = None
+        self._reload_library()
+
+        # Review session state ---------------------------------------------
         self.session: ReviewSession | None = None
         self.current_index: int = -1
         self._loading = False
@@ -108,22 +128,25 @@ class ReviewApp(tk.Tk):
         self._issue_entries: list = []
         self._refresh_job: str | None = None
 
-        # Background scanning state -----------------------------------
+        # Background scanning state ---------------------------------------
         self._scanning = False
         self._scan_token = 0
         self._scan_queue: queue.Queue | None = None
         self._smoke_test = smoke_test
+        self.pages: dict[str, tk.Frame] = {}
+        self.current_page = "home"
 
-        # Window -------------------------------------------------------
-        self.title("Lazy · 题库审校工作台")
+        # Window -----------------------------------------------------------
+        self.title("Lazy · 离线题库与刷题助手")
         self.configure(bg=BG)
+        apply_icon(self)
         screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
-        width = min(self._px(1240), max(self._px(880), screen_w - self._px(60)))
-        height = min(self._px(800), max(self._px(560), screen_h - self._px(95)))
+        width = min(self._px(1280), max(self._px(960), screen_w - self._px(60)))
+        height = min(self._px(820), max(self._px(580), screen_h - self._px(95)))
         width = min(width, screen_w)
         height = min(height, max(self._px(480), screen_h - self._px(48)))
         self.geometry(f"{width}x{height}")
-        self.minsize(min(self._px(960), width), min(self._px(640), height))
+        self.minsize(min(self._px(1040), width), min(self._px(660), height))
         try:
             self.update_idletasks()
             x = max(0, (self.winfo_screenwidth() - width) // 2)
@@ -139,6 +162,11 @@ class ReviewApp(tk.Tk):
 
         self._show_empty_state()
         self._update_toolbar_state()
+
+        target_page = initial_page if initial_page in self.pages else None
+        if initial_path:
+            target_page = "review"
+        self.show_page(target_page or "home")
 
         if initial_path:
             target = Path(initial_path)
@@ -311,57 +339,81 @@ class ReviewApp(tk.Tk):
     # -- UI construction ---------------------------------------------------
 
     def _build_ui(self) -> None:
-        self.grid_rowconfigure(2, weight=1)
-        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=0)
+        self.grid_columnconfigure(1, weight=0)
+        self.grid_columnconfigure(2, weight=1)
 
-        self._build_toolbar()
-        self._build_progress_strip()
-        self._build_statusbar()
-        self._build_main()
+        self._build_sidebar(self)
+        tk.Frame(self, bg=BORDER, width=1).grid(row=0, column=1, sticky="ns")
 
-    def _build_toolbar(self) -> None:
-        bar = tk.Frame(self, bg=SURFACE)
-        bar.grid(row=0, column=0, sticky="ew")
-        inner = tk.Frame(bar, bg=SURFACE)
+        content = tk.Frame(self, bg=BG)
+        content.grid(row=0, column=2, sticky="nsew")
+        self.content = content
+        content.grid_rowconfigure(2, weight=1)
+        content.grid_columnconfigure(0, weight=1)
+
+        header = tk.Frame(content, bg=SURFACE)
+        header.grid(row=0, column=0, sticky="ew")
+        inner = tk.Frame(header, bg=SURFACE)
         inner.pack(fill="x", padx=self._px(20), pady=self._px(10))
-
-        brand = tk.Frame(inner, bg=SURFACE)
-        brand.pack(side="left")
-        tk.Label(
-            brand,
-            text="Lazy",
-            bg=SURFACE,
-            fg=PRIMARY,
-            font=self._font(17, "bold"),
-        ).pack(side="left")
-        tk.Label(
-            brand,
-            text="  题库审校工作台",
-            bg=SURFACE,
-            fg=TEXT,
-            font=self._font(12, "bold"),
-        ).pack(side="left")
-        tk.Label(
-            brand,
-            text=f"  v{__version__} · 离线",
-            bg=SURFACE,
-            fg=MUTED,
-            font=self._font(9),
-        ).pack(side="left", padx=(self._px(6), 0))
-
-        actions = tk.Frame(inner, bg=SURFACE)
-        actions.pack(side="right")
-        self.save_button = self._button(
-            actions, "保存为 JSON…", self._on_save, kind="primary", state="disabled"
+        title_box = tk.Frame(inner, bg=SURFACE)
+        title_box.pack(side="left")
+        self.page_title_label = tk.Label(
+            title_box, text="开始练习", bg=SURFACE, fg=TEXT, font=self._font(15, "bold")
         )
-        self.save_button.pack(side="right")
-        self.open_button = self._button(actions, "打开文档…", self._open_dialog, kind="secondary")
+        self.page_title_label.pack(anchor="w")
+        self.page_subtitle_label = tk.Label(
+            title_box, text="", bg=SURFACE, fg=MUTED, font=self._font(9)
+        )
+        self.page_subtitle_label.pack(anchor="w")
+
+        self.header_actions = tk.Frame(inner, bg=SURFACE)
+        self.ai_button = self._button(
+            self.header_actions, "AI 识别文档…", self._on_ai_import, kind="ghost"
+        )
+        self.ai_button.pack(side="right")
+        self.save_button = self._button(
+            self.header_actions, "保存为 JSON…", self._on_save, kind="primary", state="disabled"
+        )
+        self.save_button.pack(side="right", padx=(0, self._px(8)))
+        self.open_button = self._button(
+            self.header_actions, "打开文档…", self._open_dialog, kind="secondary"
+        )
         self.open_button.pack(side="right", padx=(0, self._px(8)))
+        self.header_actions.pack(side="right")
+        tk.Frame(content, bg=BORDER, height=1).grid(row=0, column=0, sticky="sew")
 
-        tk.Frame(self, bg=BORDER, height=1).grid(row=0, column=0, sticky="sew")
+        self._build_progress_strip(content)
+        self._build_statusbar(content)
 
-    def _build_progress_strip(self) -> None:
-        self.progress_frame = tk.Frame(self, bg=PRIMARY_SOFT)
+        self.page_container = tk.Frame(content, bg=BG)
+        self.page_container.grid(row=2, column=0, sticky="nsew")
+        self.page_container.grid_rowconfigure(0, weight=1)
+        self.page_container.grid_columnconfigure(0, weight=1)
+
+        builders = {
+            "home": self._build_home_page,
+            "exam": self._build_exam_page,
+            "banks": self._build_banks_page,
+            "wrong": self._build_wrong_page,
+            "history": self._build_history_page,
+            "settings": self._build_settings_page,
+        }
+        for name, builder in builders.items():
+            page = builder()
+            page.grid(row=0, column=0, sticky="nsew")
+            self.pages[name] = page
+
+        self.review_page = tk.Frame(self.page_container, bg=BG)
+        self.review_page.grid(row=0, column=0, sticky="nsew")
+        self.review_page.grid_rowconfigure(0, weight=1)
+        self.review_page.grid_columnconfigure(0, weight=1)
+        self._build_main(self.review_page)
+        self.pages["review"] = self.review_page
+
+    def _build_progress_strip(self, parent=None) -> None:
+        self.progress_frame = tk.Frame(parent or self, bg=PRIMARY_SOFT)
         inner = tk.Frame(self.progress_frame, bg=PRIMARY_SOFT)
         inner.pack(fill="x", padx=self._px(20), pady=self._px(8))
         self.progress_label = tk.Label(
@@ -382,8 +434,8 @@ class ReviewApp(tk.Tk):
         )
         self.progress_bar.pack(side="right", padx=(0, self._px(10)))
 
-    def _build_statusbar(self) -> None:
-        bar = tk.Frame(self, bg=SURFACE)
+    def _build_statusbar(self, parent=None) -> None:
+        bar = tk.Frame(parent or self, bg=SURFACE)
         bar.grid(row=3, column=0, sticky="ew")
         tk.Frame(bar, bg=BORDER, height=1).pack(fill="x", side="top")
         inner = tk.Frame(bar, bg=SURFACE)
@@ -402,9 +454,9 @@ class ReviewApp(tk.Tk):
         )
         self.status_right.pack(side="right")
 
-    def _build_main(self) -> None:
-        main = tk.Frame(self, bg=BG)
-        main.grid(row=2, column=0, sticky="nsew")
+    def _build_main(self, parent=None) -> None:
+        main = tk.Frame(parent or self, bg=BG)
+        main.grid(row=0, column=0, sticky="nsew")
         main.grid_rowconfigure(0, weight=1)
         main.grid_columnconfigure(0, minsize=self._px(350))
         main.grid_columnconfigure(1, weight=1, minsize=self._px(520))
@@ -811,8 +863,10 @@ class ReviewApp(tk.Tk):
         if self._scanning:
             self.open_button.configure(state="disabled")
             self.save_button.configure(state="disabled")
+            self.ai_button.configure(state="disabled")
         else:
             self.open_button.configure(state="normal")
+            self.ai_button.configure(state="normal")
             self.save_button.configure(state="normal" if self.session is not None else "disabled")
 
     def _set_status(self, text: str) -> None:
@@ -1079,10 +1133,13 @@ class ReviewApp(tk.Tk):
 
         if self._scanning:
             return
+        if self.current_page != "review":
+            self.show_page("review")
         source = Path(path)
         self._scanning = True
         self._scan_token += 1
         token = self._scan_token
+        self._scan_cancel_event = None
         scan_queue: queue.Queue = queue.Queue()
         self._scan_queue = scan_queue
 
@@ -1111,6 +1168,10 @@ class ReviewApp(tk.Tk):
         except queue.Empty:
             self.after(80, lambda: self._poll_scan(token))
             return
+        if kind == "progress":
+            self.progress_label.configure(text=str(payload))
+            self.after(80, lambda: self._poll_scan(token))
+            return
         self._scanning = False
         self.progress_bar.stop()
         self.progress_frame.grid_remove()
@@ -1125,6 +1186,8 @@ class ReviewApp(tk.Tk):
             return
         self._scanning = False
         self._scan_token += 1
+        if self._scan_cancel_event is not None:
+            self._scan_cancel_event.set()
         self.progress_bar.stop()
         self.progress_frame.grid_remove()
         self._update_toolbar_state()
@@ -1150,6 +1213,8 @@ class ReviewApp(tk.Tk):
             self._set_status(self._default_status())
             return
 
+        if self.current_page != "review":
+            self.show_page("review")
         self.session = ReviewSession(result)
         self.current_index = -1
         self._loading = True
@@ -1169,7 +1234,12 @@ class ReviewApp(tk.Tk):
         )
         self._select_question(first, reset_filters=True)
         stats = self.session.stats()
-        if stats["issues"]:
+        if result.stats.get("ai_mode"):
+            self._set_status(
+                f"AI 识别完成：{self.session.source_name} · 共 {stats['total']} 题 · "
+                f"{stats['issues']} 条待处理提示，请逐题核对后再保存"
+            )
+        elif stats["issues"]:
             self._set_status(
                 f"已载入 {self.session.source_name} · 发现 {stats['issues']} 条待处理提示，点击左侧提示可逐条处理"
             )
@@ -1542,6 +1612,8 @@ class ReviewApp(tk.Tk):
     def _on_save(self) -> None:
         if self.session is None or self._scanning:
             return
+        if getattr(self, "current_page", "review") != "review":
+            return
         self._cancel_refresh_job()
         try:
             self._refresh_after_edit()
@@ -1562,21 +1634,27 @@ class ReviewApp(tk.Tk):
                 self._select_question(first_no - 1, reset_filters=True)
             return
 
-        issues = self.session.issues()
+        session = self.session
+        issues = session.issues()
+        complete = not issues
         if issues:
-            missing = sum(1 for question in self.session.questions if not question.answer)
+            missing = sum(1 for question in session.questions if not question.answer)
             detail = f"还有 {len(issues)} 条待处理提示"
             if missing:
                 detail += f"，其中 {missing} 题还没有答案"
             if not messagebox.askyesno(
                 "保存为草稿？",
-                f"{detail}。\n\n现在保存的是草稿，之后还可以继续修改；"
+                f"{detail}。\n\n现在保存的是草稿（不会加入题库列表），之后还可以继续修改；"
                 "也可以先返回把提示处理完。\n\n仍要保存吗？",
                 parent=self,
             ):
                 return
 
-        default_path = self.session.default_output_path()
+        if complete:
+            stem = safe_filename(session.name or Path(session.source_name).stem or "未命名题库")
+            default_path = self.library.banks_dir / f"{stem}.json"
+        else:
+            default_path = session.default_output_path()
         target = filedialog.asksaveasfilename(
             parent=self,
             title="保存题库 JSON",
@@ -1587,8 +1665,22 @@ class ReviewApp(tk.Tk):
         )
         if not target:
             return
+        target_path = Path(target)
+        banks_dir = self.library.banks_dir.resolve()
         try:
-            saved = self.session.save(target)
+            parent_is_banks = target_path.resolve().parent == banks_dir
+        except OSError:
+            parent_is_banks = target_path.parent == self.library.banks_dir
+        if parent_is_banks and not complete:
+            messagebox.showerror(
+                "还不能加入题库",
+                "当前还有待处理提示，不能直接保存到题库文件夹。\n"
+                "请先处理完全部提示，或选择其他位置保存为草稿。",
+                parent=self,
+            )
+            return
+        try:
+            saved = session.save(target_path)
         except SaveValidationError as exc:
             messagebox.showerror("保存失败", str(exc), parent=self)
             return
@@ -1596,10 +1688,25 @@ class ReviewApp(tk.Tk):
             messagebox.showerror("保存失败", f"无法写入文件：\n{exc}", parent=self)
             return
         self._refresh_all()
+        note = ""
+        if complete:
+            try:
+                if saved.resolve().parent == banks_dir:
+                    note = "\n\n已加入本地题库列表，可以直接开始练习。"
+                    self.home_selected_bank_file = saved.resolve().name
+                else:
+                    imported = self.library.import_json(saved)
+                    note = f"\n\n已复制到本地题库列表：{imported.name}"
+                    self.home_selected_bank_file = imported.name
+            except Exception as exc:
+                note = f"\n\n（未能加入题库列表：{exc}）"
+            self._reload_library()
+        else:
+            note = "\n\n当前仍是草稿，尚未加入题库；处理完全部提示并再次保存后即可加入。"
         self._set_status(f"已保存：{saved}")
         messagebox.showinfo(
             "保存成功",
-            f"已保存到：\n{saved}\n\n共 {len(self.session.questions)} 题。",
+            f"已保存到：\n{saved}\n\n共 {len(session.questions)} 题。{note}",
             parent=self,
         )
 
@@ -1609,6 +1716,14 @@ class ReviewApp(tk.Tk):
         if self._scanning:
             self._scanning = False
             self._scan_token += 1
+            if self._scan_cancel_event is not None:
+                self._scan_cancel_event.set()
+        study = getattr(self, "_study_window", None)
+        if study is not None and study.winfo_exists():
+            if not messagebox.askyesno(
+                "正在练习", "还有正在进行的练习 / 考试窗口，确定退出吗？", parent=self
+            ):
+                return
         if self.session is not None and self.session.dirty:
             if not messagebox.askyesno(
                 "尚未保存",
@@ -1616,7 +1731,20 @@ class ReviewApp(tk.Tk):
                 parent=self,
             ):
                 return
+        try:
+            if self._llama_process is not None and self._llama_process.poll() is None:
+                self._llama_process.terminate()
+        except Exception:
+            pass
+        try:
+            self.history.close()
+        except Exception:
+            pass
         self.destroy()
+
+
+# Backwards-compatible alias (v0.2 name).
+ReviewApp = LazyApp
 
 
 # ---------------------------------------------------------------------------
@@ -1624,22 +1752,105 @@ class ReviewApp(tk.Tk):
 # ---------------------------------------------------------------------------
 
 
+def _write_diagnostics(out_path: str) -> int:
+    """Write a small JSON report about the runtime (used to verify packages)."""
+
+    import io
+    import json
+
+    from .. import llama_runtime
+    from ..documents.ocr import ocr_available, recognize_image
+    from ..storage import ai_pack_dir, resolve_data_dir
+
+    example = example_path()
+    pack = ai_pack_dir()
+    info: dict = {
+        "version": __version__,
+        "frozen": bool(getattr(sys, "frozen", False)),
+        "data_dir": str(resolve_data_dir()),
+        "example_path": str(example) if example else None,
+        "ai_pack_dir": str(pack) if pack else None,
+        "ocr_available": ocr_available(),
+        "bundled_llama_server": str(llama_runtime.find_bundled_server()) if llama_runtime.find_bundled_server() else None,
+        "bundled_model": str(llama_runtime.find_bundled_model()) if llama_runtime.find_bundled_model() else None,
+    }
+    if example is not None:
+        try:
+            result = extract_file(example)
+            info["example_extract"] = {
+                "total": result.stats.get("total"),
+                "issues": len(result.issues),
+            }
+        except Exception as exc:
+            info["example_extract_error"] = f"{type(exc).__name__}: {exc}"
+    if info["ocr_available"]:
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+
+            image = Image.new("RGB", (560, 120), "white")
+            draw = ImageDraw.Draw(image)
+            font = None
+            for name in (r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\simhei.ttf", r"C:\Windows\Fonts\simsun.ttc"):
+                try:
+                    font = ImageFont.truetype(name, 38)
+                    break
+                except Exception:
+                    continue
+            draw.text((24, 34), "测试 OCR 123", fill="black", font=font)
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            info["ocr_test_lines"] = recognize_image(buffer.getvalue())
+        except Exception as exc:
+            info["ocr_test_error"] = f"{type(exc).__name__}: {exc}"
+    Path(out_path).write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="lazyquiz-gui",
-        description="Lazy 题库审校工作台：打开 Word / PDF 题库文档，核对提示并保存为 JSON。",
+        description="Lazy 离线题库与刷题助手：文档审校导入、刷题、错题本、模拟考试。",
     )
     parser.add_argument("input", nargs="?", help="启动时自动打开的文档（.docx / .doc / .pdf）")
+    parser.add_argument("--page", choices=["home", "exam", "banks", "wrong", "history", "review", "settings"], default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--data-dir", default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--diagnose-out", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--version", action="version", version=f"lazyquiz {__version__}")
     parser.add_argument("--smoke-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
+    if args.diagnose_out:
+        return _write_diagnostics(args.diagnose_out)
+
     try:
-        app = ReviewApp(initial_path=args.input, smoke_test=args.smoke_test)
+        app = LazyApp(
+            initial_path=args.input,
+            smoke_test=args.smoke_test,
+            data_dir=args.data_dir,
+            initial_page=args.page,
+        )
     except tk.TclError as exc:
         print(f"无法启动图形界面：{exc}", file=sys.stderr)
         return 1
-    app.mainloop()
+    try:
+        app.mainloop()
+    except Exception:
+        import traceback
+
+        details = traceback.format_exc()
+        try:
+            (app.data_dir / "crash.log").write_text(details, encoding="utf-8")
+        except Exception:
+            pass
+        try:
+            messagebox.showerror(
+                "程序出错",
+                "程序遇到错误，详情已写入数据目录的 crash.log：\n\n" + details[-900:],
+                parent=app,
+            )
+        except Exception:
+            pass
+        return 1
     return 0
 
 

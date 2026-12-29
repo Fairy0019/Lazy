@@ -18,8 +18,12 @@ class UnsupportedFormatError(ValueError):
     """Raised for file types outside :data:`SUPPORTED_EXTENSIONS`."""
 
 
-def load_document(path: str | Path) -> Document:
-    """Read ``.docx`` / ``.doc`` / ``.pdf`` into the block IR."""
+def load_document(path: str | Path, *, ocr: bool | str = "auto") -> Document:
+    """Read ``.docx`` / ``.doc`` / ``.pdf`` into the block IR.
+
+    ``ocr`` only affects PDFs: ``"auto"`` / ``True`` runs OCR on pages without
+    a text layer when RapidOCR is installed; ``False`` disables it.
+    """
 
     original = Path(path)
     if not original.exists():
@@ -37,7 +41,7 @@ def load_document(path: str | Path) -> Document:
     if extension == ".docx":
         document = read_docx(original)
     elif extension == ".pdf":
-        document = read_pdf(original)
+        document = read_pdf(original, ocr=ocr)
     else:
         temp_dir = Path(tempfile.mkdtemp(prefix="lazyquiz-doc-"))
         try:
