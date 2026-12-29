@@ -49,6 +49,18 @@ def test_judge_tokens_in_answer_key():
     assert entries("1.正确 2.错误") == [(1, "正确"), (2, "错误")]
 
 
+def test_typo_variant_number_letter_dot():
+    # Seen in real banks: "17B." instead of "17.B".
+    assert entries("1.A 2.B 16.D 17B. 18.C 19.A") == [
+        (1, "A"),
+        (2, "B"),
+        (16, "D"),
+        (17, "B"),
+        (18, "C"),
+        (19, "A"),
+    ]
+
+
 @pytest.mark.parametrize(
     "line",
     [

@@ -62,6 +62,41 @@ _MULTIPLE_NAMES = {
     "不定项选择题",
 }
 _JUDGE_NAMES = {"判断题", "判断", "是非题", "是非", "对错题", "对错"}
+_SKIP_KEYWORDS = (
+    "主观题",
+    "简答题",
+    "论述题",
+    "材料分析题",
+    "材料题",
+    "辨析题",
+    "名词解释",
+    "问答题",
+    "填空题",
+    "分析题",
+    "计算题",
+    "证明题",
+    "案例题",
+    "非选择题",
+)
+
+
+def detect_skip_header(line: str) -> bool:
+    """True for subjective / non-objective section headers ("二、主观题").
+
+    Objective question extraction stops at these headers until the next
+    chapter, type header or answer header.  Their content is intentionally not
+    extracted.
+    """
+
+    s = normalize_line(line)
+    if not s or len(s) > 30:
+        return False
+    core = _TYPE_PREFIX_RE.sub("", s, count=1)
+    core = re.split(r"[（(:：]", core, maxsplit=1)[0].strip()
+    core = core.rstrip("、.．。 ")
+    if not core or len(core) > 10:
+        return False
+    return any(core.startswith(keyword) for keyword in _SKIP_KEYWORDS)
 
 
 def detect_type_header(line: str) -> str | None:
@@ -114,11 +149,30 @@ INLINE_ANALYSIS_SPLIT_RE = re.compile(
 # ---------------------------------------------------------------------------
 
 QUESTION_START_RE = re.compile(r"^\s*(\d{1,3})\s*[.、．)）]\s*(?!\d)(.*)$")
+# Questions whose stem starts with a year/decade: "2.1938年，……" / "11.20世纪50年代……".
+# These look like decimals at first glance, so only date-like prefixes are
+# accepted here (keeping "1.5倍速是什么" a non-question line).
+_QUESTION_START_DATE_RE = re.compile(
+    r"^\s*(\d{1,3})\s*[.．]\s*(\d{4}\s*年.*|\d{2}\s*世纪.*)$"
+)
 _QUESTION_DI_TI_RE = re.compile(r"^\s*第\s*(\d{1,3})\s*题\s*[:：、.．]?\s*(.*)$")
+# Rare typo in real banks: the number is glued to the stem, e.g. "2标志着……".
+# Only used by the parser when it has already seen the options of a question.
+_BARE_QUESTION_START_RE = re.compile(r"^\s*(\d{1,2})(?=[\u4e00-\u9fff“（(《])(.*)$")
+
+
+def match_bare_question_start(line: str) -> tuple[int, str] | None:
+    """Match ``2 stem`` (missing delimiter) in a post-options context only."""
+
+    s = normalize_line(line)
+    m = _BARE_QUESTION_START_RE.match(s)
+    if m:
+        return int(m.group(1)), m.group(2).strip()
+    return None
 
 
 def match_question_start(line: str) -> tuple[int, str] | None:
-    """Match ``1. stem`` / ``1、stem`` / ``第1题 stem``.
+    """Match ``1. stem`` / ``1、stem`` / ``第1题 stem`` / ``2.1938年……``.
 
     Returns ``(source_number, rest_of_line)``.
     """
@@ -132,6 +186,9 @@ def match_question_start(line: str) -> tuple[int, str] | None:
     m = QUESTION_START_RE.match(s)
     if m:
         return int(m.group(1)), m.group(2).strip()
+    m = _QUESTION_START_DATE_RE.match(s)
+    if m:
+        return int(m.group(1)), m.group(2).strip()
     return None
 
 
@@ -141,6 +198,12 @@ def match_question_start(line: str) -> tuple[int, str] | None:
 
 OPTION_START_RE = re.compile(
     r"^\s*(?:[（(]\s*([A-Ha-h])\s*[）)]|([A-Ha-h])\s*[.、．:：)）])\s*(.*)$"
+)
+# Some teacher-made banks write options as "A鸦片战争" (letter + Chinese text
+# with no delimiter at all).  Restricted to a letter immediately followed by
+# CJK text / CJK punctuation to avoid eating English words.
+_OPTION_NODELIM_RE = re.compile(
+    r"^\s*([A-Ha-h])\s*([\u3400-\u9fff“”‘’\"'（(《【].*)$"
 )
 _OPTION_BARE_RE = re.compile(r"^\s*([A-Ha-h])\s*$")
 # A marker is either "(A)" anywhere or "A." at line start / after whitespace.
@@ -153,7 +216,7 @@ def parse_option_line(line: str) -> list[tuple[str, str]] | None:
     """Parse an option line into ``[(key, text), ...]``.
 
     Supports a single option per line and several options on one line such as
-    ``A. 甲  B. 乙  C. 丙  D. 丁`` (also ``A、甲`` / ``（A）甲``).
+    ``A. 甲  B. 乙  C. 丙  D. 丁`` (also ``A、甲`` / ``（A）甲`` / ``A甲``).
     Returns ``None`` when the line does not start with an option marker.
     """
 
@@ -166,6 +229,9 @@ def parse_option_line(line: str) -> list[tuple[str, str]] | None:
 
     m = OPTION_START_RE.match(s)
     if not m:
+        nodilim = _OPTION_NODELIM_RE.match(s)
+        if nodilim:
+            return [(nodilim.group(1).upper(), nodilim.group(2).strip())]
         return None
 
     first = (m.group(1) or m.group(2)).upper()

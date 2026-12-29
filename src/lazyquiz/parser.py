@@ -37,7 +37,9 @@ from .patterns import (
     INLINE_ANALYSIS_SPLIT_RE,
     INLINE_ANSWER_RE,
     detect_chapter,
+    detect_skip_header,
     detect_type_header,
+    match_bare_question_start,
     match_question_start,
     parse_option_line,
 )
@@ -521,11 +523,51 @@ class _Parser:
             return
         if self.mode == "answers":
             self._feed_answers_line(line, page)
+        elif self.mode == "skip":
+            self._feed_skip_line(line, page)
         else:
             self._feed_questions_line(line, page)
 
+    def _feed_skip_line(self, line: str, page: int | None) -> None:
+        """Ignore subjective questions/answers until objective content resumes."""
+
+        if ANSWER_HEADER_RE.match(line):
+            self._begin_answer_block(from_header=True)
+            return
+        if detect_skip_header(line):
+            return
+
+        chapter = detect_chapter(line)
+        if chapter:
+            self.chapter = chapter
+            self.section_type = None
+            self.mode = "questions"
+            return
+
+        section = detect_type_header(line)
+        if section:
+            # Usually the answer section of the current chapter starts here
+            # (e.g. "一、选择题" right after the subjective part).
+            self.section_type = section
+            self.mode = "answers"
+            self.block_from_header = False
+            self.block_explicit_chapter = False
+            self.block_explicit_type = True
+            return
+
+        # Everything else inside the subjective part is ignored.
+
     def _feed_answers_line(self, line: str, page: int | None) -> None:
         if ANSWER_HEADER_RE.match(line):
+            return
+
+        if detect_skip_header(line):
+            # Objective answers are followed by subjective answers/notes.
+            self.mode = "skip"
+            self.section_type = None
+            self.block_from_header = False
+            self.block_explicit_chapter = False
+            self.block_explicit_type = False
             return
 
         chapter = detect_chapter(line)
@@ -603,6 +645,17 @@ class _Parser:
             self.section_type = None
             return
 
+        if detect_skip_header(line):
+            # Subjective section: stop extracting until the next chapter,
+            # answer header or objective type header.
+            self._close_current()
+            self.mode = "skip"
+            self.section_type = None
+            self.block_from_header = False
+            self.block_explicit_chapter = False
+            self.block_explicit_type = False
+            return
+
         section = detect_type_header(line)
         if section:
             self._close_current()
@@ -614,6 +667,15 @@ class _Parser:
         if question is not None:
             self._start_question(question[0], question[1], page)
             return
+
+        # Missing-delimiter typo ("2标志着……"): only trusted once the previous
+        # question already has options, so ordinary wrapped stem lines such as
+        # "20世纪70年代……" are never mistaken for question starts.
+        if self.current is not None and self.current.field == "option":
+            bare = match_bare_question_start(line)
+            if bare is not None:
+                self._start_question(bare[0], bare[1], page)
+                return
 
         # 5) Option line or continuation of the current field.  Once the
         #    analysis has started, lines like "A. 说法错误……" are explanation

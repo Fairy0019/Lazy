@@ -29,7 +29,11 @@ _PAIR_PART = (
     r"(?<!\d)(?P<pn>\d{1,4})\s*[.、．:：\)）]\s*"
     r"(?P<ptok>正确|错误|[A-Ha-h]{1,8}|对|错|√|×|✓|✗)(?![A-Za-z])"
 )
-_KEY_RE = re.compile(f"(?:{_RANGE_PART})|(?:{_PAIR_PART})")
+# Typo-resistant variant seen in real banks: "17B." instead of "17.B".
+_NOSPACE_PART = (
+    r"(?<!\d)(?P<ns_no>\d{1,3})\s*(?P<ns_tok>[A-Ha-h]{1,8})\s*[.、．)）]"
+)
+_KEY_RE = re.compile(f"(?:{_RANGE_PART})|(?:{_PAIR_PART})|(?:{_NOSPACE_PART})")
 
 _ANSWER_LABEL_RE = re.compile(r"^.*?(?:参考答案|标准答案|答案)\s*[:：]\s*")
 _ANSWER_LABEL_SPACE_RE = re.compile(r"^(?:参考答案|标准答案|答案(?:表|部分|汇总)?)\s+")
@@ -87,8 +91,10 @@ def scan_key_line(line: str) -> KeyScan | None:
                 entries.extend((start + offset, char) for offset, char in enumerate(token))
             else:
                 invalid.append(match.group(0).strip())
-        else:
+        elif match.group("pn") is not None:
             entries.append((int(match.group("pn")), match.group("ptok")))
+        else:
+            entries.append((int(match.group("ns_no")), match.group("ns_tok")))
 
     # Everything outside the matches must be harmless separators.
     cursor = 0

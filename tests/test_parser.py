@@ -575,3 +575,147 @@ def test_year_like_line_is_not_a_question_start():
     )
     assert result.issues == []
     assert [q.stem for q in result.questions] == ["真正的题目（ ）。"]
+
+
+def test_options_without_any_delimiter():
+    result = parse(
+        "一、单选题",
+        "1. 十月革命一声炮响，给中国送来了（  ）。",
+        "A鸦片战争",
+        "B新文化运动",
+        "C五四运动",
+        "D十月革命",
+        "2. 下列属于正确选项的是（  ）。",
+        "A“三个代表”重要思想",
+        "B科学发展观",
+        "答案：1.D 2.A",
+    )
+    assert result.issues == []
+    assert [(o.key, o.text) for o in result.questions[0].options] == [
+        ("A", "鸦片战争"),
+        ("B", "新文化运动"),
+        ("C", "五四运动"),
+        ("D", "十月革命"),
+    ]
+    assert [(o.key, o.text) for o in result.questions[1].options] == [
+        ("A", "“三个代表”重要思想"),
+        ("B", "科学发展观"),
+    ]
+    assert [q.answer for q in result.questions] == [["D"], ["A"]]
+
+
+def test_question_stem_starting_with_year_is_not_a_decimal():
+    result = parse(
+        "一、单选题",
+        "1. 第一题（  ）。",
+        "A. 甲",
+        "B. 乙",
+        "2.1938年在党的六届六中全会上作报告的是（  ）。",
+        "A. 甲",
+        "B. 乙",
+        "11.20世纪50年代末提出的思想是（  ）。",
+        "A. 甲",
+        "B. 乙",
+        "参考答案",
+        "1.A 2.B 11.A",
+    )
+    assert result.issues == []
+    assert [q.stem for q in result.questions] == [
+        "第一题（ ）。",
+        "1938年在党的六届六中全会上作报告的是（ ）。",
+        "20世纪50年代末提出的思想是（ ）。",
+    ]
+    assert [q.answer for q in result.questions] == [["A"], ["B"], ["A"]]
+    from lazyquiz.patterns import match_question_start
+
+    assert match_question_start("1.5倍速是什么") is None
+
+
+def test_question_number_glued_to_stem_after_options():
+    result = parse(
+        "一、多选题",
+        "1. 毛泽东思想的科学内涵是（  ）",
+        "A. 甲",
+        "B. 乙",
+        "C. 丙",
+        "D. 丁",
+        "2标志着毛泽东思想开始萌芽的著作有（  ）",
+        "A. 《星星之火，可以燎原》",
+        "B. 《中国社会各阶级的分析》",
+        "C. 《反对本本主义》",
+        "D. 《湖南农民运动考察报告》",
+        "参考答案",
+        "1.ABC 2.BD",
+    )
+    assert result.issues == []
+    assert [q.stem for q in result.questions] == [
+        "毛泽东思想的科学内涵是（ ）",
+        "标志着毛泽东思想开始萌芽的著作有（ ）",
+    ]
+    assert [q.answer for q in result.questions] == [["A", "B", "C"], ["B", "D"]]
+
+
+def test_subjective_sections_are_skipped():
+    result = parse(
+        "导论 测试章节",
+        "一、选择题",
+        "（一）单选题",
+        "1. 客观题一（  ）。",
+        "A. 甲",
+        "B. 乙",
+        "C. 丙",
+        "D. 丁",
+        "二、主观题",
+        "1. 主观题一是什么？",
+        "答案要点：",
+        "（1）要点一；",
+        "2. 主观题二是什么？",
+        "一、选择题",
+        "（一）单选题",
+        "1.B",
+        "（二）多选题",
+        "1.AB",
+        "二、主观题",
+        "1. 主观题一是什么？",
+        "答案要点：一大段主观题答案。",
+        "第一章 下一章",
+        "一、选择题",
+        "（一）单选题",
+        "1. 客观题二（  ）。",
+        "A. 甲",
+        "B. 乙",
+        "C. 丙",
+        "D. 丁",
+        "答案：C",
+    )
+    assert result.issues == []
+    assert [q.stem for q in result.questions] == ["客观题一（ ）。", "客观题二（ ）。"]
+    assert [q.answer for q in result.questions] == [["B"], ["C"]]
+    assert [q.chapter for q in result.questions] == ["导论 测试章节", "第一章 下一章"]
+    assert result.stats["total"] == 2
+
+
+def test_subjective_section_after_answer_header_is_skipped():
+    result = parse(
+        "一、单选题",
+        "1. 题一（  ）。",
+        "A. 甲",
+        "B. 乙",
+        "参考答案：",
+        "一、选择题",
+        "（一）单选题",
+        "1.A",
+        "二、主观题",
+        "1. 主观题一是什么？",
+        "答案要点：一段话。",
+        "第二章 新的一章",
+        "一、单选题",
+        "1. 题二（  ）。",
+        "A. 甲",
+        "B. 乙",
+        "答案：B",
+    )
+    assert result.issues == []
+    assert [q.stem for q in result.questions] == ["题一（ ）。", "题二（ ）。"]
+    assert [q.answer for q in result.questions] == [["A"], ["B"]]
+    assert [q.chapter for q in result.questions] == ["", "第二章 新的一章"]
