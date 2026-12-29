@@ -10,7 +10,7 @@ Lazy 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两�
     "subject": "科目（可空）",
     "description": "说明（可空）",
     "source_file": "原文件名.docx",
-    "generator": "lazyquiz 0.1.0"
+    "generator": "lazyquiz 0.2.0"
   },
   "questions": [
     {

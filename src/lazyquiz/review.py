@@ -1,0 +1,299 @@
+"""Editable review session (no Tk dependency, fully unit-testable).
+
+The parser produces a *draft* plus a list of :class:`Issue` diagnostics.  The
+review workbench lets the user fix questions one by one; this module keeps the
+editable bank, recomputes content issues as the user edits, tracks advisory
+notes from the parser, and saves the final JSON.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from pathlib import Path
+
+from .diagnostics import Issue
+from .pipeline import ExtractionResult
+from .schema import TYPES, Bank, Option, Question, validate_bank
+from .textnorm import preview
+
+_OPTION_KEY_RE = re.compile(r"^[A-H]$")
+
+# Issue codes that are derived directly from the current question content and
+# therefore become outdated as soon as the user edits the question.
+_CONTENT_CODES = frozenset(
+    {
+        "empty_stem",
+        "too_few_options",
+        "option_key_invalid",
+        "duplicate_option_key",
+        "empty_option_text",
+        "missing_answer",
+        "answer_not_in_options",
+        "answer_token_invalid",
+        "single_answer_count",
+        "judge_answer_count",
+        "answer_unresolved",
+    }
+)
+
+
+class SaveValidationError(ValueError):
+    """Raised when the bank still has structural errors and cannot be saved."""
+
+    def __init__(self, issues: list[Issue]) -> None:
+        self.issues = issues
+        lines = "\n".join(f"- {issue.message}" for issue in issues[:8])
+        more = f"\n…… 还有 {len(issues) - 8} 条" if len(issues) > 8 else ""
+        super().__init__(f"题库仍有结构问题，无法保存：\n{lines}{more}")
+
+
+def check_question(question: Question) -> list[Issue]:
+    """Recompute content issues for one editable question."""
+
+    issues: list[Issue] = []
+    number = question.no
+
+    def add(code: str, message: str) -> None:
+        issues.append(Issue(code=code, message=message, severity="warning", question_no=number))
+
+    stem_preview = preview(question.stem) or "无题干"
+    if not question.stem.strip():
+        add("empty_stem", f"第 {number} 题题干为空")
+
+    qtype = question.type
+    if qtype not in TYPES:
+        add("question_type", f"第 {number} 题题型无效：{qtype!r}")
+        return issues
+
+    if qtype == "judge":
+        if not question.answer:
+            add("missing_answer", f"第 {number} 题（{stem_preview}）还没有选择答案（对 / 错）")
+        elif len(question.answer) != 1 or question.answer[0] not in ("A", "B"):
+            add("judge_answer_count", f"第 {number} 题判断题答案只能是“对”或“错”其中一个")
+        return issues
+
+    # single / multiple
+    if len(question.options) < 2:
+        add("too_few_options", f"第 {number} 题至少需要 2 个选项（当前 {len(question.options)} 个）")
+
+    keys: list[str] = []
+    seen: set[str] = set()
+    for option in question.options:
+        key = option.key.upper()
+        if not _OPTION_KEY_RE.match(key):
+            add("option_key_invalid", f"第 {number} 题选项编号 {option.key!r} 无效（应为 A-H）")
+        if key in seen:
+            add("duplicate_option_key", f"第 {number} 题选项 {key} 重复")
+        else:
+            seen.add(key)
+            keys.append(key)
+        if not option.text.strip():
+            add("empty_option_text", f"第 {number} 题选项 {key} 内容为空")
+
+    if not question.answer:
+        add("missing_answer", f"第 {number} 题（{stem_preview}）还没有选择答案")
+        return issues
+
+    valid_keys = set(keys)
+    for key in question.answer:
+        if key not in valid_keys:
+            add("answer_not_in_options", f"第 {number} 题答案 {key} 不在选项中")
+    answer_set = set(question.answer)
+    if qtype == "single" and len(answer_set) != 1:
+        add("single_answer_count", f"第 {number} 题是单选题，只能有 1 个答案（当前 {len(answer_set)} 个）")
+    if qtype == "multiple" and len(answer_set) < 1:
+        add("missing_answer", f"第 {number} 题（{stem_preview}）还没有选择答案")
+    return issues
+
+
+class ReviewSession:
+    """Mutable review state for one extracted document."""
+
+    def __init__(self, result: ExtractionResult) -> None:
+        self.result = result
+        self.source_path = result.source_path
+        self.source_name = Path(result.source_path).name if result.source_path else "未命名题库"
+        self.bank: Bank = Bank(
+            name=result.bank.name,
+            subject=result.bank.subject,
+            description=result.bank.description,
+            source_file=result.bank.source_file,
+            questions=copy.deepcopy(result.bank.questions),
+        )
+        self.original_issues: list[Issue] = list(result.issues)
+        self._original_types: dict[int, str] = {
+            index: question.type for index, question in enumerate(self.bank.questions)
+        }
+        self._doc_issues: list[Issue] = [
+            issue for issue in self.original_issues if issue.question_no is None
+        ]
+        self._original_by_question: dict[int, list[Issue]] = {}
+        for issue in self.original_issues:
+            if issue.question_no is not None:
+                self._original_by_question.setdefault(issue.question_no, []).append(issue)
+        self._acknowledged: set[int] = set()
+        self.dirty = False
+
+    # -- basic accessors ---------------------------------------------------
+
+    @property
+    def questions(self) -> list[Question]:
+        return self.bank.questions
+
+    @property
+    def name(self) -> str:
+        return self.bank.name
+
+    def set_name(self, name: str) -> None:
+        cleaned = name.strip()
+        self.bank.name = cleaned or (
+            Path(self.source_name).stem if self.source_name else "未命名题库"
+        )
+        self.dirty = True
+
+    def display_name(self) -> str:
+        return self.bank.name or "未命名题库"
+
+    # -- issues ------------------------------------------------------------
+
+    def _advisory_issues(self, index0: int) -> list[Issue]:
+        if index0 in self._acknowledged:
+            return []
+        question = self.bank.questions[index0]
+        advisory: list[Issue] = []
+        for issue in self._original_by_question.get(index0 + 1, []):
+            if issue.code in _CONTENT_CODES:
+                continue
+            if (
+                issue.code == "type_adjusted"
+                and question.type != self._original_types.get(index0)
+            ):
+                # The user already resolved the type conflict manually.
+                continue
+            advisory.append(issue)
+        return advisory
+
+    def content_issues_for(self, index0: int) -> list[Issue]:
+        return check_question(self.bank.questions[index0])
+
+    def issues_for(self, index0: int) -> list[Issue]:
+        """All current issues for a question (content + unacknowledged advisory)."""
+
+        return self.content_issues_for(index0) + self._advisory_issues(index0)
+
+    def advisory_issues_for(self, index0: int) -> list[Issue]:
+        return self._advisory_issues(index0)
+
+    def has_advisory(self, index0: int) -> bool:
+        return bool(self._advisory_issues(index0))
+
+    def has_content_issues(self, index0: int) -> bool:
+        return bool(self.content_issues_for(index0))
+
+    def acknowledge(self, index0: int) -> None:
+        """Hide advisory notes for a question (only meaningful once content is valid)."""
+
+        self._acknowledged.add(index0)
+
+    def is_acknowledged(self, index0: int) -> bool:
+        return index0 in self._acknowledged
+
+    def question_has_issues(self, index0: int) -> bool:
+        return bool(self.issues_for(index0))
+
+    def issues(self) -> list[Issue]:
+        """Document-level issues first, then one group per question in order."""
+
+        all_issues: list[Issue] = list(self._doc_issues)
+        for index0 in range(len(self.bank.questions)):
+            all_issues.extend(self.issues_for(index0))
+        return all_issues
+
+    def stats(self) -> dict[str, int]:
+        questions = self.bank.questions
+        issues = self.issues()
+        flagged = sum(
+            1 for index0 in range(len(questions)) if self.question_has_issues(index0)
+        )
+        return {
+            "total": len(questions),
+            "single": sum(1 for q in questions if q.type == "single"),
+            "multiple": sum(1 for q in questions if q.type == "multiple"),
+            "judge": sum(1 for q in questions if q.type == "judge"),
+            "answered": sum(1 for q in questions if q.answer),
+            "missing_answers": sum(1 for q in questions if not q.answer),
+            "flagged_questions": flagged,
+            "issues": len(issues),
+            "doc_issues": len(self._doc_issues),
+            "chapters": len({q.chapter for q in questions if q.chapter}),
+        }
+
+    # -- type switching helpers (used by the GUI) -------------------------
+
+    def change_type(self, index0: int, new_type: str) -> None:
+        """Switch question type while keeping the state as consistent as possible."""
+
+        if new_type not in TYPES:
+            return
+        question = self.bank.questions[index0]
+        if question.type == new_type:
+            return
+        old_type = question.type
+        if new_type == "judge":
+            # Map old A/B answers onto 对/错; anything else is cleared.
+            answer = [key for key in question.answer if key in ("A", "B")]
+            question.options = [Option("A", "对"), Option("B", "错")]
+            question.answer = sorted(set(answer)) if len(set(answer)) == 1 else []
+        elif old_type == "judge":
+            # Keep the canonical 对/错 options as editable regular options.
+            question.options = [Option("A", "对"), Option("B", "错")]
+            question.answer = [key for key in question.answer if key in ("A", "B")]
+        else:
+            if new_type == "single" and len(set(question.answer)) > 1:
+                question.answer = [question.answer[0]]
+            keys = {option.key for option in question.options}
+            question.answer = [key for key in question.answer if key in keys]
+        question.type = new_type
+        self.dirty = True
+
+    # -- serialization -----------------------------------------------------
+
+    def to_bank_dict(self) -> dict:
+        return self.bank.to_dict()
+
+    def to_json(self, indent: int = 2) -> str:
+        return json.dumps(self.to_bank_dict(), ensure_ascii=False, indent=indent) + "\n"
+
+    def blocking_errors(self) -> list[Issue]:
+        """Structural schema errors that must be fixed before any save."""
+
+        return validate_bank(self.to_bank_dict(), allow_missing_answers=True)
+
+    def default_output_path(self) -> Path:
+        if self.source_path:
+            source = Path(self.source_path)
+            return source.with_name(f"{source.stem}.lazy.json")
+        return Path(f"{self.display_name()}.lazy.json")
+
+    def save(self, path: str | Path) -> Path:
+        """Atomically write the bank JSON. Raises :class:`SaveValidationError`."""
+
+        errors = self.blocking_errors()
+        if errors:
+            raise SaveValidationError(errors)
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_name(target.name + ".tmp")
+        temp.write_text(self.to_json(), encoding="utf-8")
+        temp.replace(target)
+        self.dirty = False
+        return target
+
+
+__all__ = [
+    "ReviewSession",
+    "SaveValidationError",
+    "check_question",
+]

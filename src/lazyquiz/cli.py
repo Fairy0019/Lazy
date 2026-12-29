@@ -134,6 +134,20 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return _EXIT_OK
 
 
+def _cmd_gui(args: argparse.Namespace) -> int:
+    try:
+        from .gui.app import main as gui_main
+    except Exception as exc:  # tkinter missing or headless environment
+        print(f"错误：无法启动图形界面：{exc}", file=sys.stderr)
+        return _EXIT_FATAL
+    gui_args: list[str] = []
+    if args.input:
+        gui_args.append(str(args.input))
+    if args.smoke_test:
+        gui_args.append("--smoke-test")
+    return gui_main(gui_args)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lazyquiz",
@@ -163,6 +177,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="允许空的 answer（用于检查提取草稿）",
     )
     validate.set_defaults(func=_cmd_validate)
+
+    gui = subparsers.add_parser("gui", help="打开题库审校桌面界面（tkinter）")
+    gui.add_argument("input", nargs="?", type=Path, default=None, help="启动时自动打开的文档（可选）")
+    gui.add_argument("--smoke-test", action="store_true", help=argparse.SUPPRESS)
+    gui.set_defaults(func=_cmd_gui)
     return parser
 
 

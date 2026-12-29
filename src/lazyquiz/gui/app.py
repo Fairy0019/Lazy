@@ -1,0 +1,1647 @@
+"""Lazy 题库审校工作台 — a Tkinter review workbench for extracted question banks.
+
+Design goals for non-CS students:
+
+* one window, three steps: open a document -> fix highlighted issues -> save JSON;
+* all edits happen in memory immediately; saving is an explicit, safe action;
+* big documents are processed in a background thread, the UI never freezes;
+* no third-party GUI dependencies (standard library ``tkinter`` only).
+"""
+
+from __future__ import annotations
+
+import argparse
+import queue
+import sys
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
+
+from .. import __version__
+from ..pipeline import ExtractionResult, extract_file
+from ..review import ReviewSession, SaveValidationError
+from ..schema import TYPE_LABELS, Option
+
+# ---------------------------------------------------------------------------
+# Palette / constants
+# ---------------------------------------------------------------------------
+
+BG = "#f4f6fa"
+SURFACE = "#ffffff"
+BORDER = "#e2e8f0"
+TEXT = "#111827"
+MUTED = "#6b7280"
+PRIMARY = "#2563eb"
+PRIMARY_HOVER = "#1d4ed8"
+PRIMARY_SOFT = "#eaf2ff"
+PRIMARY_DARK = "#1d4ed8"
+SUCCESS = "#15803d"
+SUCCESS_SOFT = "#e8f7ee"
+WARNING = "#b45309"
+WARNING_SOFT = "#fff4e5"
+DANGER = "#dc2626"
+DANGER_SOFT = "#fdecec"
+HEADER_BG = "#f8fafc"
+SELECT_BG = "#dbeafe"
+
+TYPE_FILTERS = {"全部题型": None, "单选": "single", "多选": "multiple", "判断": "judge"}
+TYPE_KEYS = ("single", "multiple", "judge")
+
+
+def _enable_dpi_awareness() -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        return
+
+
+def _short(text: str, limit: int = 46) -> str:
+    flat = " ".join(str(text).split())
+    if len(flat) <= limit:
+        return flat
+    return flat[: limit - 1] + "…"
+
+
+def _example_path() -> Path | None:
+    candidates = [
+        Path(__file__).resolve().parents[3] / "examples" / "demo_bank.docx",
+        Path.cwd() / "examples" / "demo_bank.docx",
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Main window
+# ---------------------------------------------------------------------------
+
+
+class ReviewApp(tk.Tk):
+    def __init__(self, initial_path: str | Path | None = None, smoke_test: bool = False) -> None:
+        _enable_dpi_awareness()
+        super().__init__()
+        self.scale = max(1.0, self.winfo_fpixels("1i") / 96.0)
+        try:
+            self.tk.call("tk", "scaling", self.winfo_fpixels("1i") / 72.0)
+        except Exception:
+            pass
+        self.family = self._pick_font_family()
+
+        # Session state ------------------------------------------------
+        self.session: ReviewSession | None = None
+        self.current_index: int = -1
+        self._loading = False
+        self._loading_filters = False
+        self._suppress_select = False
+        self._answer_vars: dict[str, tk.BooleanVar] = {}
+        self._issue_entries: list = []
+        self._refresh_job: str | None = None
+
+        # Background scanning state -----------------------------------
+        self._scanning = False
+        self._scan_token = 0
+        self._scan_queue: queue.Queue | None = None
+        self._smoke_test = smoke_test
+
+        # Window -------------------------------------------------------
+        self.title("Lazy · 题库审校工作台")
+        self.configure(bg=BG)
+        screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
+        width = min(self._px(1240), max(self._px(880), screen_w - self._px(60)))
+        height = min(self._px(800), max(self._px(560), screen_h - self._px(95)))
+        width = min(width, screen_w)
+        height = min(height, max(self._px(480), screen_h - self._px(48)))
+        self.geometry(f"{width}x{height}")
+        self.minsize(min(self._px(960), width), min(self._px(640), height))
+        try:
+            self.update_idletasks()
+            x = max(0, (self.winfo_screenwidth() - width) // 2)
+            y = max(0, (self.winfo_screenheight() - height) // 3)
+            self.geometry(f"{width}x{height}+{x}+{y}")
+        except Exception:
+            pass
+
+        self._setup_style()
+        self._build_ui()
+        self._bind_shortcuts()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        self._show_empty_state()
+        self._update_toolbar_state()
+
+        if initial_path:
+            target = Path(initial_path)
+            self.after(150, lambda: self.open_path(target))
+        if smoke_test:
+            self.after(400, self._smoke_tick)
+
+    # -- small helpers -----------------------------------------------------
+
+    def _px(self, value: float) -> int:
+        return int(round(value * self.scale))
+
+    def _pick_font_family(self) -> str:
+        try:
+            families = set(tkfont.families(self))
+        except Exception:
+            families = set()
+        for candidate in ("Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC"):
+            if candidate in families:
+                return candidate
+        try:
+            return str(tkfont.nametofont("TkDefaultFont").actual("family"))
+        except Exception:
+            return "TkDefaultFont"
+
+    def _font(self, size: int = 10, *styles: str) -> tuple:
+        return (self.family, size, *styles)
+
+    # -- style -------------------------------------------------------------
+
+    def _setup_style(self) -> None:
+        style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except Exception:
+            pass
+        style.configure("TFrame", background=BG)
+        style.configure("Card.TFrame", background=SURFACE)
+        style.configure(
+            "TEntry",
+            fieldbackground=SURFACE,
+            foreground=TEXT,
+            bordercolor=BORDER,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+            padding=(self._px(6), self._px(4)),
+        )
+        style.map("TEntry", bordercolor=[("focus", PRIMARY)], lightcolor=[("focus", PRIMARY)])
+        style.configure(
+            "TCombobox",
+            fieldbackground=SURFACE,
+            background=SURFACE,
+            foreground=TEXT,
+            arrowcolor=MUTED,
+            bordercolor=BORDER,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+            padding=(self._px(5), self._px(3)),
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", SURFACE)],
+            foreground=[("readonly", TEXT)],
+            bordercolor=[("focus", PRIMARY)],
+        )
+        style.configure(
+            "Treeview",
+            rowheight=self._px(29),
+            font=self._font(9),
+            background=SURFACE,
+            fieldbackground=SURFACE,
+            foreground=TEXT,
+            borderwidth=0,
+        )
+        style.configure(
+            "Treeview.Heading",
+            font=self._font(9, "bold"),
+            background=HEADER_BG,
+            foreground=MUTED,
+            relief="flat",
+            padding=(self._px(6), self._px(5)),
+        )
+        style.map(
+            "Treeview",
+            background=[("selected", SELECT_BG)],
+            foreground=[("selected", TEXT)],
+        )
+        style.map("Treeview.Heading", background=[("active", HEADER_BG)])
+        style.configure(
+            "Vertical.TScrollbar",
+            background="#cbd5e1",
+            troughcolor=BG,
+            bordercolor=BG,
+            arrowcolor=MUTED,
+            lightcolor="#cbd5e1",
+            darkcolor="#cbd5e1",
+            gripcount=0,
+        )
+        style.configure(
+            "Accent.Horizontal.TProgressbar",
+            troughcolor=PRIMARY_SOFT,
+            background=PRIMARY,
+            bordercolor=PRIMARY_SOFT,
+            lightcolor=PRIMARY,
+            darkcolor=PRIMARY,
+            thickness=self._px(8),
+        )
+
+    def _button(
+        self,
+        parent,
+        text: str,
+        command,
+        *,
+        kind: str = "secondary",
+        size: int = 10,
+        **kwargs,
+    ) -> tk.Button:
+        presets = {
+            "primary": (PRIMARY, "#ffffff", PRIMARY_HOVER, ""),
+            "secondary": (SURFACE, TEXT, "#f1f5f9", BORDER),
+            "ghost": (SURFACE, PRIMARY_DARK, PRIMARY_SOFT, ""),
+            "danger": (DANGER_SOFT, DANGER, "#fbdcdc", ""),
+        }
+        bg, fg, hover, border = presets[kind]
+        pad_x = self._px(14 if size >= 10 else 9)
+        pad_y = self._px(7 if size >= 10 else 4)
+        button = tk.Button(
+            parent,
+            text=text,
+            command=command,
+            bg=bg,
+            fg=fg,
+            activebackground=hover,
+            activeforeground=fg,
+            disabledforeground="#9ca3af",
+            relief="flat",
+            bd=0,
+            highlightthickness=1 if border else 0,
+            highlightbackground=border or bg,
+            highlightcolor=border or bg,
+            font=self._font(size, "bold" if kind == "primary" else "normal"),
+            padx=pad_x,
+            pady=pad_y,
+            cursor="hand2",
+            **kwargs,
+        )
+
+        def enter(_event=None):
+            if str(button.cget("state")) != "disabled":
+                button.configure(bg=hover)
+
+        def leave(_event=None):
+            if str(button.cget("state")) != "disabled":
+                button.configure(bg=bg)
+
+        button.bind("<Enter>", enter, add="+")
+        button.bind("<Leave>", leave, add="+")
+        return button
+
+    def _card(self, parent) -> tk.Frame:
+        return tk.Frame(
+            parent,
+            bg=SURFACE,
+            highlightbackground=BORDER,
+            highlightthickness=1,
+            bd=0,
+        )
+
+    # -- UI construction ---------------------------------------------------
+
+    def _build_ui(self) -> None:
+        self.grid_rowconfigure(2, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+
+        self._build_toolbar()
+        self._build_progress_strip()
+        self._build_statusbar()
+        self._build_main()
+
+    def _build_toolbar(self) -> None:
+        bar = tk.Frame(self, bg=SURFACE)
+        bar.grid(row=0, column=0, sticky="ew")
+        inner = tk.Frame(bar, bg=SURFACE)
+        inner.pack(fill="x", padx=self._px(20), pady=self._px(10))
+
+        brand = tk.Frame(inner, bg=SURFACE)
+        brand.pack(side="left")
+        tk.Label(
+            brand,
+            text="Lazy",
+            bg=SURFACE,
+            fg=PRIMARY,
+            font=self._font(17, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            brand,
+            text="  题库审校工作台",
+            bg=SURFACE,
+            fg=TEXT,
+            font=self._font(12, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            brand,
+            text=f"  v{__version__} · 离线",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(9),
+        ).pack(side="left", padx=(self._px(6), 0))
+
+        actions = tk.Frame(inner, bg=SURFACE)
+        actions.pack(side="right")
+        self.save_button = self._button(
+            actions, "保存为 JSON…", self._on_save, kind="primary", state="disabled"
+        )
+        self.save_button.pack(side="right")
+        self.open_button = self._button(actions, "打开文档…", self._open_dialog, kind="secondary")
+        self.open_button.pack(side="right", padx=(0, self._px(8)))
+
+        tk.Frame(self, bg=BORDER, height=1).grid(row=0, column=0, sticky="sew")
+
+    def _build_progress_strip(self) -> None:
+        self.progress_frame = tk.Frame(self, bg=PRIMARY_SOFT)
+        inner = tk.Frame(self.progress_frame, bg=PRIMARY_SOFT)
+        inner.pack(fill="x", padx=self._px(20), pady=self._px(8))
+        self.progress_label = tk.Label(
+            inner,
+            text="",
+            bg=PRIMARY_SOFT,
+            fg=PRIMARY_DARK,
+            font=self._font(10),
+            anchor="w",
+        )
+        self.progress_label.pack(side="left")
+        self.cancel_scan_button = self._button(
+            inner, "取消", self._cancel_scan, kind="secondary", size=9
+        )
+        self.cancel_scan_button.pack(side="right")
+        self.progress_bar = ttk.Progressbar(
+            inner, mode="indeterminate", style="Accent.Horizontal.TProgressbar", length=self._px(180)
+        )
+        self.progress_bar.pack(side="right", padx=(0, self._px(10)))
+
+    def _build_statusbar(self) -> None:
+        bar = tk.Frame(self, bg=SURFACE)
+        bar.grid(row=3, column=0, sticky="ew")
+        tk.Frame(bar, bg=BORDER, height=1).pack(fill="x", side="top")
+        inner = tk.Frame(bar, bg=SURFACE)
+        inner.pack(fill="x", padx=self._px(20), pady=self._px(6))
+        self.status_label = tk.Label(
+            inner, text="就绪", bg=SURFACE, fg=MUTED, font=self._font(9), anchor="w"
+        )
+        self.status_label.pack(side="left")
+        self.status_right = tk.Label(
+            inner,
+            text="修改实时生效 · 导出前请处理全部提示",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(9),
+            anchor="e",
+        )
+        self.status_right.pack(side="right")
+
+    def _build_main(self) -> None:
+        main = tk.Frame(self, bg=BG)
+        main.grid(row=2, column=0, sticky="nsew")
+        main.grid_rowconfigure(0, weight=1)
+        main.grid_columnconfigure(0, minsize=self._px(350))
+        main.grid_columnconfigure(1, weight=1, minsize=self._px(520))
+        main.grid_rowconfigure(0, weight=1)
+
+        left = tk.Frame(main, bg=BG)
+        left.grid(row=0, column=0, sticky="nsew", padx=(self._px(16), self._px(8)), pady=self._px(12))
+        left.grid_columnconfigure(0, weight=1)
+        left.grid_rowconfigure(0, weight=0)
+        left.grid_rowconfigure(1, weight=1, minsize=self._px(170))
+        left.grid_rowconfigure(2, weight=2, minsize=self._px(240))
+
+        self._build_summary_card(left)
+        self._build_issues_card(left)
+        self._build_questions_card(left)
+
+        right = tk.Frame(main, bg=BG)
+        right.grid(row=0, column=1, sticky="nsew", padx=(self._px(8), self._px(16)), pady=self._px(12))
+        right.grid_rowconfigure(0, weight=1)
+        right.grid_columnconfigure(0, weight=1)
+
+        self._build_empty_state(right)
+        self._build_editor(right)
+
+    def _build_summary_card(self, parent) -> None:
+        card = self._card(parent)
+        card.grid(row=0, column=0, sticky="ew", pady=(0, self._px(10)))
+        inner = tk.Frame(card, bg=SURFACE)
+        inner.pack(fill="x", padx=self._px(14), pady=self._px(12))
+
+        top = tk.Frame(inner, bg=SURFACE)
+        top.pack(fill="x")
+        tk.Label(top, text="当前文档", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(anchor="w")
+        self.file_label = tk.Label(
+            top, text="尚未打开文档", bg=SURFACE, fg=TEXT, font=self._font(11, "bold"), anchor="w"
+        )
+        self.file_label.pack(anchor="w", pady=(self._px(1), 0))
+        self.doc_badge = tk.Label(
+            top, text="", bg=SUCCESS_SOFT, fg=SUCCESS, font=self._font(8, "bold"), padx=self._px(7), pady=self._px(2)
+        )
+
+        name_row = tk.Frame(inner, bg=SURFACE)
+        name_row.pack(fill="x", pady=(self._px(10), self._px(4)))
+        tk.Label(
+            name_row, text="题库名称", bg=SURFACE, fg=MUTED, font=self._font(9), width=7, anchor="w"
+        ).pack(side="left")
+        self.name_var = tk.StringVar(value="")
+        self.name_var.trace_add("write", self._on_name_changed)
+        self.name_entry = ttk.Entry(name_row, textvariable=self.name_var, font=self._font(10))
+        self.name_entry.pack(side="left", fill="x", expand=True)
+
+        stats_row = tk.Frame(inner, bg=SURFACE)
+        stats_row.pack(fill="x", pady=(self._px(8), 0))
+        self.stat_labels: dict[str, tk.Label] = {}
+        for col, (key, caption) in enumerate(
+            (("total", "总题数"), ("single", "单选"), ("multiple", "多选"), ("judge", "判断"), ("flagged", "待处理"))
+        ):
+            cell = tk.Frame(stats_row, bg=SURFACE)
+            cell.grid(row=0, column=col, sticky="w", padx=(0, self._px(12)))
+            value = tk.Label(cell, text="–", bg=SURFACE, fg=TEXT, font=self._font(15, "bold"))
+            value.pack(anchor="w")
+            tk.Label(cell, text=caption, bg=SURFACE, fg=MUTED, font=self._font(8)).pack(anchor="w")
+            self.stat_labels[key] = value
+        self.stat_labels["flagged"].configure(fg=WARNING)
+
+    def _build_issues_card(self, parent) -> None:
+        card = self._card(parent)
+        card.grid(row=1, column=0, sticky="nsew", pady=(0, self._px(10)))
+        card.grid_rowconfigure(2, weight=1)
+        card.grid_columnconfigure(0, weight=1)
+
+        head = tk.Frame(card, bg=SURFACE)
+        head.grid(row=0, column=0, sticky="ew", padx=self._px(14), pady=(self._px(10), self._px(2)))
+        tk.Label(head, text="待处理提示", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(side="left")
+        self.issue_count_label = tk.Label(head, text="", bg=SURFACE, fg=MUTED, font=self._font(9))
+        self.issue_count_label.pack(side="left", padx=(self._px(8), 0))
+        tk.Label(
+            card,
+            text="点击一条提示，直接跳到对应题目去修改。",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(8),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="ew", padx=self._px(14), pady=(0, self._px(6)))
+
+        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame.grid(row=2, column=0, sticky="nsew", padx=self._px(10), pady=(0, self._px(10)))
+        tree_frame.grid_rowconfigure(0, weight=1)
+        tree_frame.grid_columnconfigure(0, weight=1)
+        self.issue_tree = ttk.Treeview(
+            tree_frame, columns=("where", "message"), show="headings", selectmode="browse", height=5
+        )
+        self.issue_tree.heading("where", text="位置", anchor="center")
+        self.issue_tree.heading("message", text="说明", anchor="w")
+        self.issue_tree.column("where", width=self._px(64), minwidth=self._px(56), anchor="center", stretch=False)
+        self.issue_tree.column("message", width=self._px(250), minwidth=self._px(140), anchor="w")
+        self.issue_tree.tag_configure("doc", foreground=MUTED)
+        self.issue_tree.tag_configure("question", foreground=WARNING)
+        issue_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.issue_tree.yview)
+        self.issue_tree.configure(yscrollcommand=issue_scroll.set)
+        self.issue_tree.grid(row=0, column=0, sticky="nsew")
+        issue_scroll.grid(row=0, column=1, sticky="ns")
+        self.issue_tree.bind("<<TreeviewSelect>>", self._on_issue_select)
+
+        self.issue_empty_label = tk.Label(
+            tree_frame,
+            text="✓  没有待处理提示，可以直接保存",
+            bg=SURFACE,
+            fg=SUCCESS,
+            font=self._font(10),
+        )
+
+    def _build_questions_card(self, parent) -> None:
+        card = self._card(parent)
+        card.grid(row=2, column=0, sticky="nsew")
+        card.grid_rowconfigure(2, weight=1)
+        card.grid_columnconfigure(0, weight=1)
+
+        head = tk.Frame(card, bg=SURFACE)
+        head.grid(row=0, column=0, sticky="ew", padx=self._px(14), pady=(self._px(10), self._px(4)))
+        tk.Label(head, text="题目列表", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(side="left")
+        self.qlist_count_label = tk.Label(head, text="", bg=SURFACE, fg=MUTED, font=self._font(9))
+        self.qlist_count_label.pack(side="left", padx=(self._px(8), 0))
+
+        filters = tk.Frame(card, bg=SURFACE)
+        filters.grid(row=1, column=0, sticky="ew", padx=self._px(14), pady=(0, self._px(6)))
+        filters.grid_columnconfigure(1, weight=1)
+        tk.Label(filters, text="搜索", bg=SURFACE, fg=MUTED, font=self._font(8)).grid(
+            row=0, column=0, sticky="w", padx=(0, self._px(4))
+        )
+        self.search_var = tk.StringVar(value="")
+        self.search_var.trace_add("write", self._on_filter_changed)
+        self.search_entry = ttk.Entry(filters, textvariable=self.search_var, font=self._font(9))
+        self.search_entry.grid(row=0, column=1, sticky="ew")
+        self.type_filter_var = tk.StringVar(value="全部题型")
+        self.type_filter_var.trace_add("write", self._on_filter_changed)
+        self.type_combo = ttk.Combobox(
+            filters,
+            textvariable=self.type_filter_var,
+            values=list(TYPE_FILTERS.keys()),
+            state="readonly",
+            width=7,
+            font=self._font(9),
+        )
+        self.type_combo.grid(row=0, column=2, sticky="w", padx=(self._px(6), 0))
+        self.only_flagged_var = tk.BooleanVar(value=False)
+        self.only_flagged_check = tk.Checkbutton(
+            filters,
+            text="只看待处理",
+            variable=self.only_flagged_var,
+            command=self._on_filter_toggle,
+            bg=SURFACE,
+            activebackground=SURFACE,
+            fg=TEXT,
+            selectcolor=SURFACE,
+            highlightthickness=0,
+            bd=0,
+            font=self._font(9),
+            cursor="hand2",
+        )
+        self.only_flagged_check.grid(row=1, column=0, columnspan=3, sticky="w", pady=(self._px(4), 0))
+
+        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame.grid(row=2, column=0, sticky="nsew", padx=self._px(10), pady=(0, self._px(10)))
+        tree_frame.grid_rowconfigure(0, weight=1)
+        tree_frame.grid_columnconfigure(0, weight=1)
+        self.question_tree = ttk.Treeview(
+            tree_frame, columns=("no", "type", "stem"), show="headings", selectmode="browse"
+        )
+        self.question_tree.heading("no", text="序号", anchor="center")
+        self.question_tree.heading("type", text="题型", anchor="center")
+        self.question_tree.heading("stem", text="题干", anchor="w")
+        self.question_tree.column("no", width=self._px(66), minwidth=self._px(56), anchor="center", stretch=False)
+        self.question_tree.column("type", width=self._px(52), minwidth=self._px(46), anchor="center", stretch=False)
+        self.question_tree.column("stem", width=self._px(220), minwidth=self._px(120), anchor="w")
+        self.question_tree.tag_configure("flagged", foreground=WARNING)
+        self.question_tree.tag_configure("normal", foreground=TEXT)
+        q_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.question_tree.yview)
+        self.question_tree.configure(yscrollcommand=q_scroll.set)
+        self.question_tree.grid(row=0, column=0, sticky="nsew")
+        q_scroll.grid(row=0, column=1, sticky="ns")
+        self.question_tree.bind("<<TreeviewSelect>>", self._on_question_select)
+
+    def _build_empty_state(self, parent) -> None:
+        self.empty_card = self._card(parent)
+        self.empty_card.grid(row=0, column=0, sticky="nsew")
+        self.empty_card.grid_rowconfigure(0, weight=1)
+        self.empty_card.grid_columnconfigure(0, weight=1)
+        center = tk.Frame(self.empty_card, bg=SURFACE)
+        center.place(relx=0.5, rely=0.44, anchor="center")
+
+        tk.Label(
+            center,
+            text="把题库文档变成可练习的 JSON",
+            bg=SURFACE,
+            fg=TEXT,
+            font=self._font(18, "bold"),
+        ).pack()
+        tk.Label(
+            center,
+            text="支持 .docx / .doc / .pdf（文字层） · 全程离线 · 不上传任何内容",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(10),
+        ).pack(pady=(self._px(8), self._px(18)))
+
+        buttons = tk.Frame(center, bg=SURFACE)
+        buttons.pack()
+        self._button(buttons, "选择文档…", self._open_dialog, kind="primary").pack(side="left")
+        example = _example_path()
+        if example is not None:
+            self._button(
+                buttons, "打开示例题库", lambda: self.open_path(example), kind="secondary"
+            ).pack(side="left", padx=(self._px(8), 0))
+
+        steps = tk.Label(
+            center,
+            text="1. 打开文档    2. 核对提示并修正    3. 保存为 JSON",
+            bg=SURFACE,
+            fg=PRIMARY_DARK,
+            font=self._font(10),
+        )
+        steps.pack(pady=(self._px(26), self._px(6)))
+        tk.Label(
+            center,
+            text="扫描版 PDF 暂未支持 OCR；缺少答案的题目不会被自动猜测。",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(9),
+        ).pack()
+
+    def _build_editor(self, parent) -> None:
+        self.editor_card = self._card(parent)
+        self.editor_card.grid(row=0, column=0, sticky="nsew")
+        self.editor_card.grid_rowconfigure(0, weight=1)
+        self.editor_card.grid_columnconfigure(0, weight=1)
+
+        frame = tk.Frame(self.editor_card, bg=SURFACE)
+        frame.grid(row=0, column=0, sticky="nsew", padx=self._px(18), pady=self._px(14))
+        frame.grid_columnconfigure(8, weight=1)
+        frame.grid_rowconfigure(4, weight=1)
+        frame.grid_rowconfigure(6, weight=2)
+        self.editor_frame = frame
+
+        # Row 0: position + status + navigation -------------------------
+        self.position_label = tk.Label(
+            frame, text="第 – / – 题", bg=SURFACE, fg=TEXT, font=self._font(13, "bold")
+        )
+        self.position_label.grid(row=0, column=0, columnspan=3, sticky="w")
+        self.qstatus_badge = tk.Label(
+            frame, text="", bg=SUCCESS_SOFT, fg=SUCCESS, font=self._font(9, "bold"), padx=self._px(8), pady=self._px(3)
+        )
+        self.qstatus_badge.grid(row=0, column=3, sticky="w", padx=(self._px(10), 0))
+        self.next_btn = self._button(frame, "下一题 →", lambda: self._go_relative(1), kind="secondary", size=9)
+        self.next_btn.grid(row=0, column=9, sticky="e")
+        self.prev_btn = self._button(frame, "← 上一题", lambda: self._go_relative(-1), kind="secondary", size=9)
+        self.prev_btn.grid(row=0, column=8, sticky="e", padx=(0, self._px(6)))
+
+        # Row 1: current-question issues hint ---------------------------
+        self.qissue_label = tk.Label(
+            frame,
+            text="",
+            bg=SURFACE,
+            fg=WARNING,
+            font=self._font(9),
+            justify="left",
+            anchor="w",
+            wraplength=self._px(760),
+        )
+        self.qissue_label.grid(row=1, column=0, columnspan=10, sticky="ew", pady=(self._px(6), 0))
+
+        # Row 2: type + chapter ----------------------------------------
+        meta = tk.Frame(frame, bg=SURFACE)
+        meta.grid(row=2, column=0, columnspan=10, sticky="ew", pady=(self._px(10), self._px(4)))
+        tk.Label(meta, text="题型", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(side="left")
+        self.qtype_var = tk.StringVar(value="single")
+        self.type_radios: dict[str, tk.Radiobutton] = {}
+        for key in TYPE_KEYS:
+            radio = tk.Radiobutton(
+                meta,
+                text=TYPE_LABELS[key],
+                value=key,
+                variable=self.qtype_var,
+                command=self._on_type_changed,
+                bg=SURFACE,
+                activebackground=SURFACE,
+                fg=TEXT,
+                selectcolor=SURFACE,
+                highlightthickness=0,
+                bd=0,
+                font=self._font(10),
+                cursor="hand2",
+            )
+            radio.pack(side="left", padx=(self._px(6), 0))
+            self.type_radios[key] = radio
+        tk.Label(meta, text="章节", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+            side="left", padx=(self._px(18), self._px(6))
+        )
+        self.chapter_var = tk.StringVar(value="")
+        self.chapter_var.trace_add("write", self._on_chapter_changed)
+        self.chapter_entry = ttk.Entry(meta, textvariable=self.chapter_var, font=self._font(10))
+        self.chapter_entry.pack(side="left", fill="x", expand=True)
+
+        # Row 3-4: stem -------------------------------------------------
+        tk.Label(frame, text="题干", bg=SURFACE, fg=MUTED, font=self._font(9), anchor="w").grid(
+            row=3, column=0, columnspan=10, sticky="w", pady=(self._px(8), self._px(3))
+        )
+        stem_box = tk.Frame(frame, bg=SURFACE)
+        stem_box.grid(row=4, column=0, columnspan=10, sticky="nsew")
+        stem_box.grid_rowconfigure(0, weight=1)
+        stem_box.grid_columnconfigure(0, weight=1)
+        self.stem_text = tk.Text(
+            stem_box,
+            height=4,
+            wrap="char",
+            font=self._font(11),
+            bg=SURFACE,
+            fg=TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=PRIMARY,
+            padx=self._px(8),
+            pady=self._px(6),
+            undo=True,
+        )
+        self.stem_text.grid(row=0, column=0, sticky="nsew")
+        stem_scroll = ttk.Scrollbar(stem_box, orient="vertical", command=self.stem_text.yview)
+        self.stem_text.configure(yscrollcommand=stem_scroll.set)
+        stem_scroll.grid(row=0, column=1, sticky="ns")
+        self.stem_text.bind("<<Modified>>", self._on_stem_modified)
+
+        # Row 5-7: options ----------------------------------------------
+        opt_head = tk.Frame(frame, bg=SURFACE)
+        opt_head.grid(row=5, column=0, columnspan=10, sticky="ew", pady=(self._px(12), self._px(4)))
+        tk.Label(opt_head, text="选项与答案", bg=SURFACE, fg=TEXT, font=self._font(10, "bold")).pack(
+            side="left"
+        )
+        self.options_hint = tk.Label(
+            opt_head, text="", bg=SURFACE, fg=MUTED, font=self._font(9)
+        )
+        self.options_hint.pack(side="left", padx=(self._px(10), 0))
+        self.add_option_btn = self._button(
+            opt_head, "+ 添加选项", self._on_add_option, kind="ghost", size=9
+        )
+        self.add_option_btn.pack(side="right")
+
+        options_box = tk.Frame(frame, bg=SURFACE)
+        options_box.grid(row=6, column=0, columnspan=10, sticky="ew")
+        self.options_frame = options_box
+
+        # Row 7: analysis -----------------------------------------------
+        tk.Label(frame, text="解析（可选）", bg=SURFACE, fg=MUTED, font=self._font(9), anchor="w").grid(
+            row=7, column=0, columnspan=10, sticky="sw", pady=(self._px(12), self._px(3))
+        )
+        analysis_box = tk.Frame(frame, bg=SURFACE)
+        analysis_box.grid(row=8, column=0, columnspan=10, sticky="ew")
+        analysis_box.grid_columnconfigure(0, weight=1)
+        self.analysis_text = tk.Text(
+            analysis_box,
+            height=3,
+            wrap="char",
+            font=self._font(10),
+            bg=SURFACE,
+            fg=TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=PRIMARY,
+            padx=self._px(8),
+            pady=self._px(6),
+            undo=True,
+        )
+        self.analysis_text.grid(row=0, column=0, sticky="ew")
+        self.analysis_text.bind("<<Modified>>", self._on_analysis_modified)
+
+        # Row 9: bottom actions ------------------------------------------
+        bottom = tk.Frame(frame, bg=SURFACE)
+        bottom.grid(row=9, column=0, columnspan=10, sticky="ew", pady=(self._px(10), 0))
+        tk.Label(
+            bottom,
+            text="修改会立即写入当前草稿；完成后点击右上角“保存为 JSON…”。",
+            bg=SURFACE,
+            fg=MUTED,
+            font=self._font(9),
+        ).pack(side="left")
+        self.ack_button = self._button(
+            bottom, "已核对，忽略此项提示", self._on_acknowledge, kind="ghost", size=9
+        )
+
+    # -- shortcuts ---------------------------------------------------------
+
+    def _bind_shortcuts(self) -> None:
+        self.bind_all("<Control-o>", lambda _e: self._open_dialog())
+        self.bind_all("<Control-s>", lambda _e: self._on_save())
+        self.bind_all("<Alt-Left>", lambda _e: self._go_relative(-1))
+        self.bind_all("<Alt-Right>", lambda _e: self._go_relative(1))
+
+    # -- toolbar / state helpers ------------------------------------------
+
+    def _update_toolbar_state(self) -> None:
+        if self._scanning:
+            self.open_button.configure(state="disabled")
+            self.save_button.configure(state="disabled")
+        else:
+            self.open_button.configure(state="normal")
+            self.save_button.configure(state="normal" if self.session is not None else "disabled")
+
+    def _set_status(self, text: str) -> None:
+        self.status_label.configure(text=text)
+
+    def _default_status(self) -> str:
+        if self.session is None:
+            return "就绪 · 打开一份题库文档开始审校"
+        stats = self.session.stats()
+        base = f"已载入 {self.session.source_name} · 共 {stats['total']} 题 · 待处理 {stats['issues']} 条"
+        if self.session.dirty:
+            base += " · ● 有尚未保存的修改"
+        return base
+
+    def _show_empty_state(self) -> None:
+        self.editor_card.grid_remove()
+        self.empty_card.grid()
+        self.empty_card.tkraise()
+
+    def _show_editor(self) -> None:
+        self.empty_card.grid_remove()
+        self.editor_card.grid()
+        self.editor_card.tkraise()
+
+    def _smoke_tick(self, elapsed: int = 0) -> None:
+        if self._scanning and elapsed < 30_000:
+            self.after(200, lambda: self._smoke_tick(elapsed + 200))
+            return
+        self.after(350, self._force_destroy)
+
+    def _force_destroy(self) -> None:
+        try:
+            self.destroy()
+        except Exception:
+            pass
+
+    # -- coarse UI refresh -------------------------------------------------
+
+    def _schedule_refresh(self) -> None:
+        if self._refresh_job is not None:
+            try:
+                self.after_cancel(self._refresh_job)
+            except Exception:
+                pass
+        self._refresh_job = self.after(180, self._refresh_after_edit)
+
+    def _cancel_refresh_job(self) -> None:
+        if self._refresh_job is not None:
+            try:
+                self.after_cancel(self._refresh_job)
+            except Exception:
+                pass
+            self._refresh_job = None
+
+    def _refresh_after_edit(self) -> None:
+        self._refresh_job = None
+        if self.session is None:
+            return
+        self._update_summary()
+        self._populate_issue_tree()
+        if (
+            self.only_flagged_var.get()
+            or self.search_var.get().strip()
+            or TYPE_FILTERS.get(self.type_filter_var.get()) is not None
+        ):
+            # Keep filtered views accurate while editing.
+            self._populate_question_tree()
+        else:
+            self._update_current_tree_row()
+        self._update_editor_header()
+        self._set_status(self._default_status())
+
+    def _refresh_all(self) -> None:
+        self._cancel_refresh_job()
+        if self.session is None:
+            return
+        self._update_summary()
+        self._populate_question_tree()
+        self._populate_issue_tree()
+        self._update_editor_header()
+        self._set_status(self._default_status())
+        self._update_toolbar_state()
+
+    def _update_summary(self) -> None:
+        session = self.session
+        if session is None:
+            self.file_label.configure(text="尚未打开文档")
+            self.doc_badge.pack_forget()
+            for label in self.stat_labels.values():
+                label.configure(text="–")
+            self.issue_count_label.configure(text="")
+            return
+        stats = session.stats()
+        self.file_label.configure(text=_short(session.source_name, 34))
+        self.doc_badge.configure(
+            text="✓ 全部无误" if stats["issues"] == 0 else f"待处理 {stats['issues']} 条",
+            bg=SUCCESS_SOFT if stats["issues"] == 0 else WARNING_SOFT,
+            fg=SUCCESS if stats["issues"] == 0 else WARNING,
+        )
+        self.doc_badge.pack(anchor="w", pady=(self._px(4), 0))
+        self.stat_labels["total"].configure(text=str(stats["total"]))
+        self.stat_labels["single"].configure(text=str(stats["single"]))
+        self.stat_labels["multiple"].configure(text=str(stats["multiple"]))
+        self.stat_labels["judge"].configure(text=str(stats["judge"]))
+        self.stat_labels["flagged"].configure(
+            text=str(stats["flagged_questions"]),
+            fg=WARNING if stats["flagged_questions"] else SUCCESS,
+        )
+        self.issue_count_label.configure(text=f"{stats['issues']} 条" if stats["issues"] else "0 条")
+
+    def _populate_issue_tree(self) -> None:
+        tree = self.issue_tree
+        self._suppress_select = True
+        try:
+            tree.delete(*tree.get_children())
+            self._issue_entries = []
+            if self.session is None:
+                return
+            issues = self.session.issues()
+            for index, issue in enumerate(issues):
+                iid = str(index)
+                where = f"第 {issue.question_no} 题" if issue.question_no else "文档"
+                tree.insert(
+                    "",
+                    "end",
+                    iid=iid,
+                    values=(where, issue.message),
+                    tags=("question" if issue.question_no else "doc",),
+                )
+                self._issue_entries.append(issue)
+            if issues:
+                self.issue_empty_label.place_forget()
+            else:
+                self.issue_empty_label.place(relx=0.5, rely=0.58, anchor="center")
+        finally:
+            self._suppress_select = False
+
+    def _populate_question_tree(self) -> None:
+        session = self.session
+        tree = self.question_tree
+        if session is None:
+            self._suppress_select = True
+            try:
+                tree.delete(*tree.get_children())
+            finally:
+                self._suppress_select = False
+            self.qlist_count_label.configure(text="")
+            return
+
+        search = self.search_var.get().strip().lower()
+        type_filter = TYPE_FILTERS.get(self.type_filter_var.get())
+        only_flagged = self.only_flagged_var.get()
+
+        self._suppress_select = True
+        try:
+            tree.delete(*tree.get_children())
+            shown = 0
+            for index, question in enumerate(session.questions):
+                if type_filter is not None and question.type != type_filter:
+                    continue
+                flagged = session.question_has_issues(index)
+                if only_flagged and not flagged:
+                    continue
+                if search:
+                    haystack = " ".join(
+                        [question.stem, question.chapter, " ".join(o.text for o in question.options)]
+                    ).lower()
+                    if search not in haystack:
+                        continue
+                values = (
+                    f"{index + 1}{' ⚠' if flagged else ''}",
+                    TYPE_LABELS.get(question.type, question.type),
+                    _short(question.stem, 46),
+                )
+                tree.insert("", "end", iid=str(index), values=values, tags=("flagged" if flagged else "normal",))
+                shown += 1
+            total = len(session.questions)
+            self.qlist_count_label.configure(text=f"{shown} / {total} 题" if shown != total else f"{total} 题")
+            iid = str(self.current_index)
+            if self.current_index >= 0 and iid in tree.get_children():
+                tree.selection_set(iid)
+                tree.focus(iid)
+                tree.see(iid)
+        finally:
+            self._suppress_select = False
+
+    def _update_current_tree_row(self) -> None:
+        session = self.session
+        tree = self.question_tree
+        if session is None or self.current_index < 0:
+            return
+        iid = str(self.current_index)
+        if iid not in tree.get_children():
+            return
+        question = session.questions[self.current_index]
+        flagged = session.question_has_issues(self.current_index)
+        tree.item(
+            iid,
+            values=(
+                f"{self.current_index + 1}{' ⚠' if flagged else ''}",
+                TYPE_LABELS.get(question.type, question.type),
+                _short(question.stem, 46),
+            ),
+            tags=("flagged" if flagged else "normal",),
+        )
+
+    # -- filters -----------------------------------------------------------
+
+    def _on_filter_changed(self, *_args) -> None:
+        if self._loading or self._loading_filters or self.session is None:
+            return
+        self._populate_question_tree()
+
+    def _on_filter_toggle(self) -> None:
+        if self._loading or self._loading_filters or self.session is None:
+            return
+        self._populate_question_tree()
+
+    def _reset_filters(self) -> None:
+        self._loading_filters = True
+        try:
+            self.search_var.set("")
+            self.type_filter_var.set("全部题型")
+            self.only_flagged_var.set(False)
+        finally:
+            self._loading_filters = False
+
+    # -- loading a document ------------------------------------------------
+
+    def _open_dialog(self) -> None:
+        if self._scanning:
+            return
+        if not self._confirm_discard():
+            return
+        if self.session is not None and self.session.source_path:
+            initial = str(Path(self.session.source_path).parent)
+        else:
+            initial = str(Path.home() / "Desktop")
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="选择题库文档",
+            initialdir=initial,
+            filetypes=[
+                ("支持的文档", "*.docx *.doc *.pdf"),
+                ("Word 文档", "*.docx *.doc"),
+                ("PDF 文档", "*.pdf"),
+                ("所有文件", "*.*"),
+            ],
+        )
+        if path:
+            self.open_path(Path(path))
+
+    def _confirm_discard(self) -> bool:
+        if self.session is not None and self.session.dirty:
+            return messagebox.askyesno(
+                "尚未保存",
+                "当前题库还有尚未保存为 JSON 的修改。\n继续操作将丢弃这些未导出的修改，确定继续吗？",
+                parent=self,
+            )
+        return True
+
+    def open_path(self, path: str | Path) -> None:
+        """Start background extraction of a document (also used by tests/CLI)."""
+
+        if self._scanning:
+            return
+        source = Path(path)
+        self._scanning = True
+        self._scan_token += 1
+        token = self._scan_token
+        scan_queue: queue.Queue = queue.Queue()
+        self._scan_queue = scan_queue
+
+        self.progress_label.configure(text=f"正在读取并解析：{source.name} …")
+        self.progress_frame.grid(row=1, column=0, sticky="ew")
+        self.progress_bar.start(12)
+        self._update_toolbar_state()
+        self._set_status(f"正在处理 {source.name} …")
+        self.update_idletasks()
+
+        def worker() -> None:
+            try:
+                result = extract_file(source)
+                scan_queue.put(("done", token, result))
+            except Exception as exc:  # report readable errors in the UI
+                scan_queue.put(("error", token, str(exc)))
+
+        threading.Thread(target=worker, daemon=True, name="lazyquiz-scan").start()
+        self.after(80, lambda: self._poll_scan(token))
+
+    def _poll_scan(self, token: int) -> None:
+        if not self._scanning or token != self._scan_token or self._scan_queue is None:
+            return
+        try:
+            kind, _tok, payload = self._scan_queue.get_nowait()
+        except queue.Empty:
+            self.after(80, lambda: self._poll_scan(token))
+            return
+        self._scanning = False
+        self.progress_bar.stop()
+        self.progress_frame.grid_remove()
+        self._update_toolbar_state()
+        if kind == "done":
+            self._finish_scan_success(payload)
+        else:
+            self._finish_scan_error(str(payload))
+
+    def _cancel_scan(self) -> None:
+        if not self._scanning:
+            return
+        self._scanning = False
+        self._scan_token += 1
+        self.progress_bar.stop()
+        self.progress_frame.grid_remove()
+        self._update_toolbar_state()
+        self._set_status("已取消读取")
+        self._set_status(self._default_status())
+
+    def _finish_scan_error(self, message: str) -> None:
+        self._update_toolbar_state()
+        self._set_status(self._default_status())
+        messagebox.showerror("无法读取文档", message, parent=self)
+
+    def _finish_scan_success(self, result: ExtractionResult) -> None:
+        if not result.questions:
+            lines = [f"· {issue.message}" for issue in result.issues[:5]]
+            detail = "\n".join(lines) if lines else "文档中没有找到符合格式的选择题。"
+            messagebox.showwarning(
+                "没有识别到题目",
+                "没有从这份文档中识别到任何选择题。\n\n"
+                f"{detail}\n\n"
+                "请检查文档是否为支持的 .docx / .doc / PDF（文字层），或把这份文档反馈给开发者。",
+                parent=self,
+            )
+            self._set_status(self._default_status())
+            return
+
+        self.session = ReviewSession(result)
+        self.current_index = -1
+        self._loading = True
+        try:
+            self.name_var.set(self.session.name)
+        finally:
+            self._loading = False
+        self._populate_question_tree()
+        if self.session.issues():
+            self._reset_filters()
+        self._refresh_all()
+        self._show_editor()
+
+        first = next(
+            (index for index in range(len(self.session.questions)) if self.session.question_has_issues(index)),
+            0,
+        )
+        self._select_question(first, reset_filters=True)
+        stats = self.session.stats()
+        if stats["issues"]:
+            self._set_status(
+                f"已载入 {self.session.source_name} · 发现 {stats['issues']} 条待处理提示，点击左侧提示可逐条处理"
+            )
+        else:
+            self._set_status(f"已载入 {self.session.source_name} · 没有待处理提示")
+
+    # -- selecting / loading a question ------------------------------------
+
+    def _select_question(self, index: int, *, reset_filters: bool = False) -> None:
+        session = self.session
+        if session is None or not 0 <= index < len(session.questions):
+            return
+        iid = str(index)
+        tree = self.question_tree
+        if iid not in tree.get_children() and reset_filters:
+            self._reset_filters()
+            self._populate_question_tree()
+        self._suppress_select = True
+        try:
+            if iid in tree.get_children():
+                tree.selection_set(iid)
+                tree.focus(iid)
+                tree.see(iid)
+            elif tree.selection():
+                tree.selection_remove(*tree.selection())
+        finally:
+            self._suppress_select = False
+        self._load_question(index)
+
+    def _go_relative(self, delta: int) -> None:
+        if self.session is None or self.current_index < 0:
+            return
+        target = self.current_index + delta
+        if 0 <= target < len(self.session.questions):
+            self._select_question(target)
+
+    def _on_question_select(self, _event=None) -> None:
+        if self._suppress_select or self.session is None:
+            return
+        selection = self.question_tree.selection()
+        if not selection:
+            return
+        try:
+            index = int(selection[0])
+        except ValueError:
+            return
+        if index != self.current_index:
+            self._load_question(index)
+
+    def _on_issue_select(self, _event=None) -> None:
+        if self._suppress_select or self.session is None:
+            return
+        selection = self.issue_tree.selection()
+        if not selection:
+            return
+        try:
+            issue = self._issue_entries[int(selection[0])]
+        except (ValueError, IndexError):
+            return
+        if issue.question_no and 1 <= issue.question_no <= len(self.session.questions):
+            self._select_question(issue.question_no - 1, reset_filters=True)
+        else:
+            self._set_status(f"文档提示：{issue.message}")
+
+    def _load_question(self, index: int) -> None:
+        session = self.session
+        if session is None or not 0 <= index < len(session.questions):
+            return
+        self._cancel_refresh_job()
+        self.current_index = index
+        question = session.questions[index]
+        self._loading = True
+        try:
+            self.qtype_var.set(question.type)
+            self.chapter_var.set(question.chapter)
+            self._set_text(self.stem_text, question.stem)
+            self._set_text(self.analysis_text, question.analysis)
+            self._build_options_editor(question)
+        finally:
+            self._loading = False
+            self.stem_text.edit_modified(False)
+            self.analysis_text.edit_modified(False)
+        self._update_editor_header()
+
+    def _set_text(self, widget: tk.Text, value: str) -> None:
+        widget.delete("1.0", "end")
+        widget.insert("1.0", value)
+        widget.edit_modified(False)
+
+    def _build_options_editor(self, question) -> None:
+        for child in self.options_frame.winfo_children():
+            child.destroy()
+        self._answer_vars = {}
+        self.options_frame.grid_columnconfigure(0, weight=1)
+
+        if question.type == "judge":
+            self.add_option_btn.pack_forget()
+            self.options_hint.configure(text="判断题：选择“对”或“错”")
+            self.judge_var = tk.StringVar(
+                value=question.answer[0]
+                if len(question.answer) == 1 and question.answer[0] in ("A", "B")
+                else ""
+            )
+            row = tk.Frame(self.options_frame, bg=SURFACE)
+            row.pack(anchor="w", fill="x")
+            for key, label in (("A", "A. 对"), ("B", "B. 错")):
+                tk.Radiobutton(
+                    row,
+                    text=label,
+                    value=key,
+                    variable=self.judge_var,
+                    command=self._on_judge_answer_changed,
+                    bg=SURFACE,
+                    activebackground=SURFACE,
+                    fg=TEXT,
+                    selectcolor=SURFACE,
+                    highlightthickness=0,
+                    bd=0,
+                    font=self._font(11),
+                    cursor="hand2",
+                ).pack(side="left", padx=(0, self._px(24)), pady=self._px(4))
+            tk.Label(
+                row,
+                text="判断题的选项固定为“对 / 错”，无需手动编辑选项文字。",
+                bg=SURFACE,
+                fg=MUTED,
+                font=self._font(9),
+            ).pack(side="left", padx=(self._px(8), 0))
+            return
+
+        if not self.add_option_btn.winfo_manager():
+            self.add_option_btn.pack(side="right")
+        self.add_option_btn.configure(state="normal" if len(question.options) < 8 else "disabled")
+        if question.type == "single":
+            self.options_hint.configure(text="单选题：勾选 1 个正确选项")
+        else:
+            self.options_hint.configure(text="多选题：勾选全部正确选项")
+
+        for index, option in enumerate(question.options):
+            row = tk.Frame(self.options_frame, bg=SURFACE)
+            row.pack(fill="x", pady=self._px(3))
+            key_label = tk.Label(
+                row,
+                text=option.key,
+                width=2,
+                bg=PRIMARY_SOFT,
+                fg=PRIMARY_DARK,
+                font=self._font(10, "bold"),
+                padx=self._px(6),
+                pady=self._px(3),
+            )
+            key_label.pack(side="left")
+            answer_var = tk.BooleanVar(value=option.key in question.answer)
+            self._answer_vars[option.key] = answer_var
+            check = tk.Checkbutton(
+                row,
+                text="正确",
+                variable=answer_var,
+                command=lambda key=option.key: self._toggle_answer(key),
+                bg=SURFACE,
+                activebackground=SURFACE,
+                fg=TEXT,
+                selectcolor=SURFACE,
+                highlightthickness=0,
+                bd=0,
+                font=self._font(9),
+                cursor="hand2",
+            )
+            check.pack(side="left", padx=(self._px(8), self._px(4)))
+            text_var = tk.StringVar(value=option.text)
+            text_var.trace_add(
+                "write",
+                lambda *_args, idx=index, var=text_var: self._on_option_text_changed(idx, var.get()),
+            )
+            entry = ttk.Entry(row, textvariable=text_var, font=self._font(10))
+            entry.pack(side="left", fill="x", expand=True)
+            delete_btn = self._button(
+                row,
+                "删除",
+                lambda idx=index: self._on_delete_option(idx),
+                kind="ghost",
+                size=8,
+            )
+            delete_btn.pack(side="right", padx=(self._px(6), 0))
+            if len(question.options) <= 2:
+                delete_btn.configure(state="disabled")
+
+    def _update_editor_header(self) -> None:
+        session = self.session
+        if session is None or self.current_index < 0:
+            return
+        total = len(session.questions)
+        index = self.current_index
+        self.position_label.configure(text=f"第 {index + 1} / {total} 题")
+        issues = session.issues_for(index)
+        if issues:
+            self.qstatus_badge.configure(
+                text=f"⚠ {len(issues)} 条提示", bg=WARNING_SOFT, fg=WARNING
+            )
+            shown = [f"· {issue.message}" for issue in issues[:3]]
+            if len(issues) > 3:
+                shown.append(f"…… 另有 {len(issues) - 3} 条")
+            self.qissue_label.configure(text="\n".join(shown))
+            self.qissue_label.grid()
+        else:
+            self.qstatus_badge.configure(text="✓ 本题无误", bg=SUCCESS_SOFT, fg=SUCCESS)
+            self.qissue_label.configure(text="")
+            self.qissue_label.grid_remove()
+        self.prev_btn.configure(state="normal" if index > 0 else "disabled")
+        self.next_btn.configure(state="normal" if index < total - 1 else "disabled")
+        show_ack = session.has_advisory(index) and not session.has_content_issues(index)
+        if show_ack:
+            self.ack_button.configure(
+                text="已核对，忽略此项提示" if not session.is_acknowledged(index) else "已核对",
+                state="normal" if not session.is_acknowledged(index) else "disabled",
+            )
+            self.ack_button.pack(side="right")
+        else:
+            self.ack_button.pack_forget()
+
+    # -- editing handlers --------------------------------------------------
+
+    def _mark_edited(self, *, immediate: bool = False) -> None:
+        if self.session is None:
+            return
+        self.session.dirty = True
+        if immediate:
+            self._cancel_refresh_job()
+            self._refresh_after_edit()
+        else:
+            self._schedule_refresh()
+
+    def _on_name_changed(self, *_args) -> None:
+        if self._loading or self.session is None:
+            return
+        self.session.set_name(self.name_var.get())
+        self._set_status(self._default_status())
+
+    def _on_chapter_changed(self, *_args) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        self.session.questions[self.current_index].chapter = self.chapter_var.get().strip()
+        self._mark_edited()
+
+    def _on_stem_modified(self, _event=None) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            try:
+                self.stem_text.edit_modified(False)
+            except Exception:
+                pass
+            return
+        self.stem_text.edit_modified(False)
+        value = self.stem_text.get("1.0", "end-1c").strip()
+        if value != self.session.questions[self.current_index].stem:
+            self.session.questions[self.current_index].stem = value
+            self._mark_edited()
+
+    def _on_analysis_modified(self, _event=None) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            try:
+                self.analysis_text.edit_modified(False)
+            except Exception:
+                pass
+            return
+        self.analysis_text.edit_modified(False)
+        value = self.analysis_text.get("1.0", "end-1c").strip()
+        if value != self.session.questions[self.current_index].analysis:
+            self.session.questions[self.current_index].analysis = value
+            self._mark_edited()
+
+    def _on_type_changed(self) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        new_type = self.qtype_var.get()
+        self.session.change_type(self.current_index, new_type)
+        self._load_question(self.current_index)
+        self._mark_edited(immediate=True)
+
+    def _toggle_answer(self, key: str) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type == "judge":
+            return
+        if question.type == "single":
+            if self._answer_vars[key].get():
+                for other_key, var in self._answer_vars.items():
+                    var.set(other_key == key)
+                question.answer = [key]
+            else:
+                question.answer = []
+        else:
+            question.answer = sorted(k for k, var in self._answer_vars.items() if var.get())
+        self._mark_edited(immediate=True)
+
+    def _on_judge_answer_changed(self) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type != "judge":
+            return
+        value = self.judge_var.get()
+        question.answer = [value] if value in ("A", "B") else []
+        self._mark_edited(immediate=True)
+
+    def _on_option_text_changed(self, index: int, value: str) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if 0 <= index < len(question.options):
+            if question.options[index].text == value:
+                return
+            question.options[index].text = value
+            self._mark_edited()
+
+    def _on_add_option(self) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type == "judge" or len(question.options) >= 8:
+            return
+        used = {option.key for option in question.options}
+        next_key = next((key for key in "ABCDEFGH" if key not in used), None)
+        if next_key is None:
+            return
+        question.options.append(Option(next_key, ""))
+        self.session.dirty = True
+        self._load_question(self.current_index)
+        self._mark_edited(immediate=True)
+
+    def _on_delete_option(self, index: int) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type == "judge" or len(question.options) <= 2:
+            return
+        if not 0 <= index < len(question.options):
+            return
+        removed_key = question.options[index].key
+        question.options.pop(index)
+        # Re-letter remaining options so the UI always shows A, B, C, ...
+        mapping: dict[str, str] = {}
+        for new_index, option in enumerate(question.options):
+            new_key = "ABCDEFGH"[new_index]
+            mapping[option.key] = new_key
+            option.key = new_key
+        old_answer = list(question.answer)
+        new_answer: list[str] = []
+        for key in old_answer:
+            if key == removed_key:
+                continue
+            mapped = mapping.get(key)
+            if mapped and mapped not in new_answer:
+                new_answer.append(mapped)
+        question.answer = sorted(new_answer)
+        self.session.dirty = True
+        self._load_question(self.current_index)
+        self._mark_edited(immediate=True)
+
+    def _on_acknowledge(self) -> None:
+        if self.session is None or self.current_index < 0:
+            return
+        if self.session.has_content_issues(self.current_index):
+            return
+        self.session.acknowledge(self.current_index)
+        self._refresh_after_edit()
+
+    # -- saving ------------------------------------------------------------
+
+    def _on_save(self) -> None:
+        if self.session is None or self._scanning:
+            return
+        self._cancel_refresh_job()
+        try:
+            self._refresh_after_edit()
+        except Exception:
+            pass
+        errors = self.session.blocking_errors()
+        if errors:
+            lines = [f"· {issue.message}" for issue in errors[:8]]
+            if len(errors) > 8:
+                lines.append(f"…… 另有 {len(errors) - 8} 条")
+            messagebox.showerror(
+                "还不能保存",
+                "下面这些结构问题需要先修正：\n\n" + "\n".join(lines),
+                parent=self,
+            )
+            first_no = next((issue.question_no for issue in errors if issue.question_no), None)
+            if first_no:
+                self._select_question(first_no - 1, reset_filters=True)
+            return
+
+        issues = self.session.issues()
+        if issues:
+            missing = sum(1 for question in self.session.questions if not question.answer)
+            detail = f"还有 {len(issues)} 条待处理提示"
+            if missing:
+                detail += f"，其中 {missing} 题还没有答案"
+            if not messagebox.askyesno(
+                "保存为草稿？",
+                f"{detail}。\n\n现在保存的是草稿，之后还可以继续修改；"
+                "也可以先返回把提示处理完。\n\n仍要保存吗？",
+                parent=self,
+            ):
+                return
+
+        default_path = self.session.default_output_path()
+        target = filedialog.asksaveasfilename(
+            parent=self,
+            title="保存题库 JSON",
+            initialdir=str(default_path.parent),
+            initialfile=default_path.name,
+            defaultextension=".json",
+            filetypes=[("JSON 文件", "*.json"), ("所有文件", "*.*")],
+        )
+        if not target:
+            return
+        try:
+            saved = self.session.save(target)
+        except SaveValidationError as exc:
+            messagebox.showerror("保存失败", str(exc), parent=self)
+            return
+        except OSError as exc:
+            messagebox.showerror("保存失败", f"无法写入文件：\n{exc}", parent=self)
+            return
+        self._refresh_all()
+        self._set_status(f"已保存：{saved}")
+        messagebox.showinfo(
+            "保存成功",
+            f"已保存到：\n{saved}\n\n共 {len(self.session.questions)} 题。",
+            parent=self,
+        )
+
+    # -- closing -----------------------------------------------------------
+
+    def _on_close(self) -> None:
+        if self._scanning:
+            self._scanning = False
+            self._scan_token += 1
+        if self.session is not None and self.session.dirty:
+            if not messagebox.askyesno(
+                "尚未保存",
+                "还有尚未保存为 JSON 的修改，确定退出吗？",
+                parent=self,
+            ):
+                return
+        self.destroy()
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="lazyquiz-gui",
+        description="Lazy 题库审校工作台：打开 Word / PDF 题库文档，核对提示并保存为 JSON。",
+    )
+    parser.add_argument("input", nargs="?", help="启动时自动打开的文档（.docx / .doc / .pdf）")
+    parser.add_argument("--version", action="version", version=f"lazyquiz {__version__}")
+    parser.add_argument("--smoke-test", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+
+    try:
+        app = ReviewApp(initial_path=args.input, smoke_test=args.smoke_test)
+    except tk.TclError as exc:
+        print(f"无法启动图形界面：{exc}", file=sys.stderr)
+        return 1
+    app.mainloop()
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

@@ -130,6 +130,36 @@ Word 的列表编号存在 `word/numbering.xml`，不在段落文本里。`parag
 
 `ExtractionResult.has_problems()` 只要存在 `warning` / `error` 就为真，CLI 对应退出码 2。
 
+## 审校会话与桌面界面（v0.2）
+
+### 分层
+
+```
+ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/app.py)
+                      可编辑 Bank + 实时诊断                tkinter 控件与交互
+```
+
+- `review.py` **不依赖 tkinter**，可单独单元测试：
+  - `ReviewSession` 深拷贝提取结果中的题目，保留原始 `Issue`；
+  - `check_question(question)` 根据**当前编辑后的内容**重新计算内容类问题（空题干、选项不足 / 重复 / 文本为空、缺答案、答案不在选项、单 / 多选答案个数、判断题答案等）；
+  - 内容类问题实时重算，修好即消失；解析器给出的“建议类”问题（如 `type_adjusted`）与内容类问题分开管理，在内容无误后可由用户点击“已核对，忽略此项提示”收起（`acknowledge`）；修改题型后 `type_adjusted` 也会自动失效；
+  - 文档级问题（如扫描页提示）始终保留；
+  - `blocking_errors()` 用 `validate_bank(..., allow_missing_answers=True)` 拦截会导致 JSON 不合法的结构错误（例如少于 2 个选项、选项文字为空）；缺答案允许保存为草稿；
+  - `save()` 使用临时文件 + `replace` 原子写入，成功后清除 dirty 标记。
+- `gui/app.py` 是唯一界面代码：
+  - 左侧：概要卡片 + 待处理提示列表 + 题目列表（搜索 / 题型筛选 / 只看待处理）；
+  - 右侧：空状态引导或题目编辑器（题型单选、章节、题干、选项与答案、解析）；
+  - 后台扫描线程只通过 `queue.Queue` 回传结果，Tk 主线程用 `after` 轮询，避免跨线程操作控件；取消时递增 token，迟到的结果会被丢弃；
+  - 所有编辑直接写入 `ReviewSession`，界面刷新做 180ms 防抖；过滤视图激活时重建题目列表，否则只更新当前行，避免打断输入；
+  - 文本框使用 `wrap="char"`，避免中文长句被按“单词”换行时在标点后出现过早折行；
+  - 文件对话框 / 保存流程封装在 `_on_save` 中，便于测试时 mock 原生对话框。
+
+### 测试策略
+
+- `tests/test_review.py`：会话与实时校验逻辑（14+ 用例）；
+- `tests/test_gui_smoke.py`：真实驱动 `ReviewApp` 完成“打开 → 修复缺答案 → 保存 → 切换题型”，默认跳过，设置 `LAZY_TEST_GUI=1` 后在本机桌面环境运行（CI 不跑 GUI）；
+- CI 只跑无桌面依赖的核心测试与真实 Word 可选测试以外的一切。
+
 ## 为本地 AI 兜底预留的接口
 
 v0.1.0 不包含任何 AI 代码。规划中的接入方式（详见 [roadmap.md](roadmap.md)）：

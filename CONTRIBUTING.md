@@ -34,6 +34,8 @@ python -m venv .venv
    - 答案行 / 答案表 → `src/lazyquiz/answer_key.py`
    - 状态机、作用域、题型与答案归一化 → `src/lazyquiz/parser.py`
    - 输出格式与校验 → `src/lazyquiz/schema.py`
+   - 审校编辑与实时校验 → `src/lazyquiz/review.py`
+   - 审校工作台界面 → `src/lazyquiz/gui/app.py`
 3. 尽量保持规则保守：宁可把不确定的行留给人工 / 后续 AI 兜底，也不要错误拆题或串答案；
 4. 新诊断请使用清晰的 `Issue.code` 与面向用户的中文 `message`；
 5. 更新文档（README / docs/format.md）中与行为相关的部分。
@@ -62,3 +64,16 @@ $env:LAZY_TEST_WORD = "1"
 ```
 
 该测试会把生成的 `.docx` 通过 Word COM 另存为 `.doc`，再走 `extract_file` 验证转换与解析。
+
+## 可选：GUI 集成测试
+
+需要桌面环境（Windows / macOS / 带显示服务的 Linux）：
+
+```powershell
+$env:LAZY_TEST_GUI = "1"
+.\.venv\Scripts\python -m pytest tests\test_gui_smoke.py -q
+```
+
+该测试会真实创建审校窗口，完成“打开缺答案文档 → 勾选答案 → 保存 JSON → 切换题型”的流程（原生文件对话框会被 mock）。CI 默认跳过 GUI 与 Word 测试。
+
+手动冒烟：`python -m lazyquiz.gui --smoke-test` 会打开窗口并在约 1 秒后自动关闭。
