@@ -1,4 +1,4 @@
-"""Build the Windows onedir package for Lazy (v0.7).
+"""Build the Windows onedir package for LazyQuiz (v0.7).
 
 Usage (from the repository root, inside the venv that has ``.[ocr,build]``)::
 
@@ -8,7 +8,7 @@ Usage (from the repository root, inside the venv that has ``.[ocr,build]``)::
 
 Output:
     dist/LazyQuiz/LazyQuiz.exe        (windowed app, onedir)
-    dist/LazyQuiz-v0.7.3-windows-x64.zip
+    dist/LazyQuiz-v0.7.4-windows-x64.zip
 """
 
 from __future__ import annotations

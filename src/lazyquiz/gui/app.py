@@ -1,4 +1,4 @@
-"""Lazy 题库审校工作台 — a Tkinter review workbench for extracted question banks.
+"""LazyQuiz 题库审校工作台 — a Tkinter review workbench for extracted question banks.
 
 Design goals for non-CS students:
 
@@ -148,7 +148,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.current_page = "home"
 
         # Window -----------------------------------------------------------
-        self.title("Lazy · 离线题库与刷题助手")
+        self.title("LazyQuiz · 离线题库与刷题助手")
         self.configure(bg=T.BG)
         apply_icon(self)
         screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
@@ -2216,7 +2216,7 @@ def _write_diagnostics(out_path: str, data_dir: str | Path | None = None) -> int
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="lazyquiz-gui",
-        description="Lazy 离线题库与刷题助手：文档审校导入、刷题、错题本、模拟考试。",
+        description="LazyQuiz 离线题库与刷题助手：文档审校导入、刷题、错题本、模拟考试。",
     )
     parser.add_argument("input", nargs="?", help="启动时自动打开的文档（.docx / .doc / .pdf）")
     parser.add_argument("--page", choices=["home", "subjective", "exam", "banks", "wrong", "history", "review", "settings"], default=None, help=argparse.SUPPRESS)

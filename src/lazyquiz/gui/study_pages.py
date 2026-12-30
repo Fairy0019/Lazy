@@ -91,7 +91,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.sidebar = side
         brand = tk.Frame(side, bg=T.SURFACE)
         brand.pack(fill="x", padx=px(self, 18), pady=(px(self, 18), px(self, 8)))
-        tk.Label(brand, text="Lazy", bg=T.SURFACE, fg=T.PRIMARY, font=self._font(19, "bold")).pack(anchor="w")
+        tk.Label(brand, text="LazyQuiz", bg=T.SURFACE, fg=T.PRIMARY, font=self._font(18, "bold")).pack(anchor="w")
         tk.Label(brand, text="离线题库 · 刷题助手", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 2), 0)
         )

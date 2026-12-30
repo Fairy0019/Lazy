@@ -209,7 +209,7 @@ def export_html(questions: list[dict], *, title: str = "主观题卡片") -> str
         if analysis:
             parts.append(f'<div class="analysis">解析：{html.escape(analysis)}</div>')
         parts.append("</article>")
-    parts.append("<footer>由 Lazy 离线导出 · 可直接打印或另存为 PDF</footer>")
+    parts.append("<footer>由 LazyQuiz 离线导出 · 可直接打印或另存为 PDF</footer>")
     parts.append("</body>")
     parts.append("</html>")
     return "\n".join(parts) + "\n"

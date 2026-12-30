@@ -1,6 +1,6 @@
 # 题库 JSON 格式（schema_version 1.0）
 
-Lazy 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两空格缩进。结构如下：
+LazyQuiz 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两空格缩进。结构如下：
 
 ```json
 {
@@ -10,7 +10,7 @@ Lazy 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两�
     "subject": "科目（可空）",
     "description": "说明（可空）",
     "source_file": "原文件名.docx",
-    "generator": "lazyquiz 0.7.3"
+    "generator": "lazyquiz 0.7.4"
   },
   "questions": [
     {
@@ -64,7 +64,7 @@ Lazy 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两�
 | `subject` | string | 科目，可为空 |
 | `description` | string | 说明，可为空 |
 | `source_file` | string | 原始文件名 |
-| `generator` | string | 生成工具及版本（Lazy 附加字段，读取方可忽略） |
+| `generator` | string | 生成工具及版本（LazyQuiz 附加字段，读取方可忽略） |
 
 ### `questions[]`
 
@@ -107,7 +107,7 @@ Lazy 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两�
 
 字段命名与常见的 schema 1.0 刷题题库保持一致（`schema_version` / `bank` / `questions` /
 `no` / `type` / `stem` / `options` / `answer` / `analysis` / `chapter` / `tags` / `difficulty`）。
-`generator` 是 Lazy 额外写入的元信息，忽略即可。因此 Lazy 的输出可以直接交给兼容该格式的刷题工具使用。
+`generator` 是 LazyQuiz 额外写入的元信息，忽略即可。因此 LazyQuiz 的输出可以直接交给兼容该格式的刷题工具使用。
 
 ## 校验
 

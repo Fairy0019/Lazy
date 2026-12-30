@@ -405,7 +405,7 @@ class StudyWindow(tk.Toplevel):
         self._confirm_btn: tk.Button | None = None
 
         self.configure(bg=T.BG)
-        self.title(f"{self.title_text} · Lazy")
+        self.title(f"{self.title_text} · LazyQuiz")
         apply_icon(self)
         fit_window(self, 980, 760, 820, 600)
         try:

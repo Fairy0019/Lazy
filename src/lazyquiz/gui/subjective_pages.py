@@ -89,36 +89,6 @@ def _short(text: object, limit: int = 80) -> str:
     return flat[: limit - 1] + "…"
 
 
-def _detail_text(item: dict, *, cram: bool) -> str:
-    progress = item.get("_progress") or {}
-    lines = [
-        f"【{item.get('_status_label', '')}】{type_display_label(item)}"
-        + (f" · {item.get('chapter')}" if item.get("chapter") else "")
-        + (f" · {item.get('bank_name')}" if item.get("bank_name") else ""),
-    ]
-    if progress.get("review_count") or progress.get("needs_work"):
-        lines.append(f"下次复习：{due_display(progress, cram=cram)}")
-        lines.append(
-            f"已复习 {int(progress.get('review_count') or 0)} 次"
-            + (
-                f" · 上次自评：{_rating_label(progress.get('last_rating'))}"
-                if progress.get("last_rating")
-                else ""
-            )
-        )
-    lines.append("")
-    lines.append(str(item.get("stem") or ""))
-    reference = str(item.get("reference_answer") or "").strip()
-    lines.append("")
-    lines.append("参考答案：")
-    lines.append(
-        reference
-        if reference
-        else "（原文未提供参考答案——这是一张无答案卡片；可点击上方“编辑题库…”补充）"
-    )
-    return "\n".join(lines)
-
-
 def _rating_label(rating: object) -> str:
     from ..cards import RATING_LABELS
 
@@ -281,21 +251,34 @@ class SubjectivePagesMixin:
         )
         self.subjective_stats_label.pack(side="right")
 
-        tree_frame = tk.Frame(card, bg=T.SURFACE)
-        tree_frame.grid(row=1, column=0, sticky="nsew", padx=T.px(self, 10), pady=(T.px(self, 2), T.px(self, 6)))
+        # Master-detail body: compact card list on the left, spacious
+        # reference-answer panel on the right.
+        body = tk.Frame(card, bg=T.SURFACE)
+        body.grid(
+            row=1,
+            column=0,
+            sticky="nsew",
+            padx=T.px(self, 10),
+            pady=(T.px(self, 4), T.px(self, 10)),
+        )
+        body.grid_rowconfigure(0, weight=1)
+        body.grid_columnconfigure(0, weight=3, minsize=T.px(self, 360))
+        body.grid_columnconfigure(1, weight=0, minsize=1)
+        body.grid_columnconfigure(2, weight=2, minsize=T.px(self, 320))
+
+        tree_frame = tk.Frame(body, bg=T.SURFACE)
+        tree_frame.grid(row=0, column=0, sticky="nsew")
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
-        columns = ("status", "type", "stem", "bank", "chapter", "due")
+        columns = ("status", "type", "stem", "due")
         self.subjective_tree = ttk.Treeview(
             tree_frame, columns=columns, show="headings", selectmode="browse", height=10
         )
         for column, heading, width, anchor in (
-            ("status", "状态", 76, "center"),
-            ("type", "题型", 90, "center"),
-            ("stem", "题干", 360, "w"),
-            ("bank", "题库", 160, "w"),
-            ("chapter", "章节", 190, "w"),
-            ("due", "下次复习", 150, "center"),
+            ("status", "状态", 70, "center"),
+            ("type", "题型", 82, "center"),
+            ("stem", "题干", 280, "w"),
+            ("due", "下次复习", 104, "center"),
         ):
             self.subjective_tree.heading(column, text=heading, anchor=anchor)
             self.subjective_tree.column(
@@ -303,7 +286,7 @@ class SubjectivePagesMixin:
                 width=T.px(self, width),
                 anchor=anchor,
                 stretch=(column == "stem"),
-                minwidth=T.px(self, 60),
+                minwidth=T.px(self, 56),
             )
         self.subjective_tree.tag_configure("warn", foreground=T.WARNING)
         self.subjective_tree.tag_configure("ok", foreground=T.SUCCESS)
@@ -316,28 +299,136 @@ class SubjectivePagesMixin:
         self.subjective_tree.bind("<<TreeviewSelect>>", self._on_subjective_select)
         self.subjective_tree.bind("<Double-1>", self._on_subjective_open_selected)
 
-        self.subjective_detail = tk.Text(
-            card,
-            height=5,
+        tk.Frame(body, bg=T.BORDER, width=1).grid(
+            row=0, column=1, sticky="ns", padx=T.px(self, 10)
+        )
+
+        self._subjective_detail_qkey: str | None = None
+        detail_card = make_card(body, fill=T.HEADER_BG, outline=T.BORDER, radius=12)
+        detail_card.grid(row=0, column=2, sticky="nsew")
+        self._subjective_detail_card = detail_card
+        detail = tk.Frame(detail_card, bg=T.HEADER_BG)
+        detail.pack(fill="both", expand=True, padx=T.px(self, 14), pady=T.px(self, 12))
+        detail.grid_columnconfigure(0, weight=1)
+        detail.grid_rowconfigure(4, weight=1)
+
+        detail_top = tk.Frame(detail, bg=T.HEADER_BG)
+        detail_top.grid(row=0, column=0, sticky="ew")
+        self.subjective_detail_status = tk.Label(
+            detail_top,
+            text="",
+            bg=T.HEADER_BG,
+            fg=T.MUTED,
+            font=T.font(self, 9, "bold"),
+            anchor="w",
+        )
+        self.subjective_detail_status.pack(side="left")
+        self.subjective_detail_due = tk.Label(
+            detail_top,
+            text="",
+            bg=T.HEADER_BG,
+            fg=T.MUTED,
+            font=T.font(self, 8),
+            anchor="e",
+        )
+        self.subjective_detail_due.pack(side="right")
+
+        self.subjective_detail_title = tk.Label(
+            detail,
+            text="",
+            bg=T.HEADER_BG,
+            fg=T.TEXT,
+            font=T.font(self, 12, "bold"),
+            anchor="w",
+            justify="left",
+            wraplength=T.px(self, 320),
+        )
+        self.subjective_detail_title.grid(row=1, column=0, sticky="ew", pady=(T.px(self, 4), T.px(self, 2)))
+        self.subjective_detail_meta = tk.Label(
+            detail,
+            text="",
+            bg=T.HEADER_BG,
+            fg=T.MUTED,
+            font=T.font(self, 9),
+            anchor="w",
+            justify="left",
+            wraplength=T.px(self, 320),
+        )
+        self.subjective_detail_meta.grid(row=2, column=0, sticky="ew")
+
+        answer_head = tk.Frame(detail, bg=T.HEADER_BG)
+        answer_head.grid(row=3, column=0, sticky="ew", pady=(T.px(self, 10), T.px(self, 4)))
+        tk.Label(
+            answer_head, text="参考答案", bg=T.HEADER_BG, fg=T.TEXT, font=T.font(self, 10, "bold")
+        ).pack(side="left")
+        tk.Label(
+            answer_head,
+            text="完整展示 · 不自动判分",
+            bg=T.HEADER_BG,
+            fg=T.MUTED,
+            font=T.font(self, 8),
+        ).pack(side="left", padx=(T.px(self, 8), 0))
+
+        answer_frame = tk.Frame(detail, bg=T.HEADER_BG)
+        answer_frame.grid(row=4, column=0, sticky="nsew")
+        answer_frame.grid_rowconfigure(0, weight=1)
+        answer_frame.grid_columnconfigure(0, weight=1)
+        self.subjective_detail_answer = tk.Text(
+            answer_frame,
+            height=6,
             wrap="char",
             font=T.font(self, 10),
-            bg=T.SURFACE,
+            bg=T.HEADER_BG,
             fg=T.TEXT,
             relief="flat",
             bd=0,
-            highlightthickness=1,
-            highlightbackground=T.BORDER,
-            padx=T.px(self, 10),
-            pady=T.px(self, 7),
+            highlightthickness=0,
+            padx=0,
+            pady=T.px(self, 2),
+            spacing1=T.px(self, 2),
+            spacing3=T.px(self, 4),
             state="disabled",
+            cursor="arrow",
         )
-        self.subjective_detail.grid(
-            row=2, column=0, sticky="ew", padx=T.px(self, 10), pady=(0, T.px(self, 10))
+        self.subjective_detail_answer.grid(row=0, column=0, sticky="nsew")
+        answer_scroll = ttk.Scrollbar(
+            answer_frame, orient="vertical", command=self.subjective_detail_answer.yview
         )
-        self._set_subjective_detail(
-            "选择一张卡片查看摘要；双击可直接从该卡片开始 B 回忆自评。\n"
-            "A 浏览不记录进度；B 回忆用「不会 / 模糊 / 掌握」自评；C 只练待巩固卡片。"
+        self.subjective_detail_answer.configure(yscrollcommand=answer_scroll.set)
+        answer_scroll.grid(row=0, column=1, sticky="ns")
+
+        actions = tk.Frame(detail, bg=T.HEADER_BG)
+        actions.grid(row=5, column=0, sticky="ew", pady=(T.px(self, 8), 0))
+        self.subjective_detail_browse_btn = make_button(
+            actions,
+            "A 浏览",
+            lambda: self._on_subjective_start_from_detail("browse"),
+            kind="secondary",
+            size=8,
         )
+        self.subjective_detail_browse_btn.pack(side="right", padx=(T.px(self, 6), 0))
+        self.subjective_detail_recall_btn = make_button(
+            actions,
+            "B 从这张回忆",
+            lambda: self._on_subjective_start_from_detail("recall"),
+            kind="primary",
+            size=8,
+        )
+        self.subjective_detail_recall_btn.pack(side="right")
+        tk.Label(
+            actions,
+            text="双击列表也可开始",
+            bg=T.HEADER_BG,
+            fg=T.MUTED,
+            font=T.font(self, 8),
+        ).pack(side="left")
+
+        detail_card.bind(
+            "<Configure>",
+            lambda event: self._resize_subjective_detail(max(T.px(self, 180), event.width - T.px(self, 30))),
+            add="+",
+        )
+        self._show_subjective_detail(None)
         self._update_subjective_tabs()
         return page
 
@@ -345,11 +436,92 @@ class SubjectivePagesMixin:
     # Helpers
     # ------------------------------------------------------------------
 
-    def _set_subjective_detail(self, text: str) -> None:
-        self.subjective_detail.configure(state="normal")
-        self.subjective_detail.delete("1.0", "end")
-        self.subjective_detail.insert("1.0", text)
-        self.subjective_detail.configure(state="disabled")
+    def _resize_subjective_detail(self, width: int) -> None:
+        for attr in ("subjective_detail_title", "subjective_detail_meta"):
+            widget = getattr(self, attr, None)
+            if widget is not None:
+                try:
+                    widget.configure(wraplength=width)
+                except Exception:
+                    pass
+
+    def _set_subjective_answer_text(self, text: str) -> None:
+        widget = self.subjective_detail_answer
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", text)
+        widget.configure(state="disabled")
+        widget.yview_moveto(0)
+
+    def _show_subjective_detail(self, item: dict | None) -> None:
+        if item is None:
+            self._subjective_detail_qkey = None
+            self.subjective_detail_status.configure(text="未选择卡片", fg=T.MUTED)
+            self.subjective_detail_due.configure(text="")
+            self.subjective_detail_title.configure(text="选择左侧卡片查看参考答案")
+            self.subjective_detail_meta.configure(text="单击查看 · 双击从该卡开始回忆自评")
+            self._set_subjective_answer_text(
+                "点击左侧任意一张卡片，这里会完整显示题干和参考答案。\n\n"
+                "A 浏览不记录进度；B 回忆用「不会 / 模糊 / 掌握」自评；C 只练待巩固卡片。"
+            )
+            self.subjective_detail_recall_btn.configure(state="disabled")
+            self.subjective_detail_browse_btn.configure(state="disabled")
+            return
+
+        cram = bool(self.settings.subjective_cram)
+        progress = item.get("_progress") or {}
+        status = str(item.get("_status") or "")
+        status_fg = {
+            "needs_work": T.WARNING,
+            "due": T.WARNING,
+            "scheduled": T.SUCCESS,
+            "new": T.MUTED,
+        }.get(status, T.MUTED)
+        self._subjective_detail_qkey = str(item.get("qkey") or "")
+        self.subjective_detail_status.configure(
+            text=f"{item.get('_status_label', '')} · {type_display_label(item)}",
+            fg=status_fg,
+        )
+        if progress.get("review_count") or progress.get("needs_work"):
+            self.subjective_detail_due.configure(
+                text=f"下次复习：{due_display(progress, cram=cram)}"
+            )
+        else:
+            self.subjective_detail_due.configure(text="尚未学习")
+
+        meta_parts: list[str] = []
+        if item.get("bank_name"):
+            meta_parts.append(str(item["bank_name"]))
+        if item.get("chapter"):
+            meta_parts.append(str(item["chapter"]))
+        if progress.get("review_count"):
+            rating = _rating_label(progress.get("last_rating"))
+            text = f"已复习 {int(progress.get('review_count') or 0)} 次"
+            if rating:
+                text += f" · 上次：{rating}"
+            meta_parts.append(text)
+        self.subjective_detail_title.configure(text=str(item.get("stem") or ""))
+        self.subjective_detail_meta.configure(text="  ·  ".join(meta_parts))
+        reference = str(item.get("reference_answer") or "").strip()
+        if reference:
+            answer_text = reference
+        else:
+            answer_text = (
+                "原文未提供参考答案。\n\n"
+                "这是一张无答案卡片；可点击上方“编辑题库…”补充参考答案，仍然可以在 A / B / C 中使用。"
+            )
+        self._set_subjective_answer_text(answer_text)
+        self.subjective_detail_recall_btn.configure(state="normal")
+        self.subjective_detail_browse_btn.configure(state="normal")
+
+    def _on_subjective_start_from_detail(self, mode: str) -> None:
+        qkey = getattr(self, "_subjective_detail_qkey", None)
+        if not qkey:
+            return
+        keys = [str(item.get("qkey") or "") for item in self._subjective_items]
+        if qkey not in keys:
+            return
+        self._open_subjective_window(mode, self._subjective_items, start_index=keys.index(qkey))
 
     def _all_reference_questions(self) -> list[dict]:
         return [
@@ -482,9 +654,7 @@ class SubjectivePagesMixin:
                 values=(
                     item.get("_status_label", ""),
                     type_display_label(item),
-                    _short(item.get("stem"), 72),
-                    item.get("bank_name") or "—",
-                    item.get("chapter") or "—",
+                    _short(item.get("stem"), 52),
                     due_text,
                 ),
                 tags=(tag,),
@@ -506,12 +676,9 @@ class SubjectivePagesMixin:
             tree.selection_set(selected_key)
             tree.focus(selected_key)
             tree.see(selected_key)
-            self._set_subjective_detail(_detail_text(self._subjective_by_key[selected_key], cram=cram))
+            self._show_subjective_detail(self._subjective_by_key.get(selected_key))
         else:
-            self._set_subjective_detail(
-                "选择一张卡片查看摘要；双击可直接从该卡片开始 B 回忆自评。\n"
-                "A 浏览不记录进度；B 回忆用「不会 / 模糊 / 掌握」自评；C 只练待巩固卡片。"
-            )
+            self._show_subjective_detail(None)
 
     def _on_subjective_filter_changed(self, *_args) -> None:
         if getattr(self, "_loading", False) or not hasattr(self, "subjective_tree"):
@@ -530,9 +697,7 @@ class SubjectivePagesMixin:
             return
         item = self._subjective_by_key.get(selection[0])
         if item is not None:
-            self._set_subjective_detail(
-                _detail_text(item, cram=bool(self.settings.subjective_cram))
-            )
+            self._show_subjective_detail(item)
 
     # ------------------------------------------------------------------
     # Starting study windows

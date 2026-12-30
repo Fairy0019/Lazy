@@ -177,6 +177,15 @@ def test_gui_review_then_study_flow(tmp_path: Path):
             app.subjective_tree.item(iid, "values")[0] for iid in app.subjective_tree.get_children()
         ]
         assert tree_values == ["新卡", "新卡"]
+        # Selecting a card fills the spacious right-side reference panel.
+        first_key = app.subjective_tree.get_children()[0]
+        app.subjective_tree.selection_set(first_key)
+        app._on_subjective_select()
+        app.update()
+        assert "马克思主义中国化时代化的内涵" in app.subjective_detail_title.cget("text")
+        assert "坚持马克思主义立场" in app.subjective_detail_answer.get("1.0", "end-1c")
+        assert str(app.subjective_detail_recall_btn.cget("state")) == "normal"
+        assert str(app.subjective_detail_browse_btn.cget("state")) == "normal"
 
         # A browse: answer visible immediately, closing writes no progress.
         app._on_start_subjective_mode("browse")
