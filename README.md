@@ -62,6 +62,24 @@
 
 > 完整包内含的本地 AI 模型**不由仓库分发**（约 5GB）。需要离线 AI 识别时，按 [ai-pack/README.md](ai-pack/README.md) 把 `llama-server` 与 GGUF 模型放进 exe 旁边的 `ai-pack\`，或在“设置”里填写已有 Ollama / llama-server 地址。
 
+### 方式 A2：Agent 完整离线版（GitHub Release 分卷下载）
+
+由于 GitHub Release 单个文件限制 2GB，Agent 完整版把 8B 模型拆成 3 个分卷，与程序包一起放在 [v1.0.3 Release](https://github.com/Fairy0019/Lazy/releases/tag/v1.0.3)：
+
+| 文件 | 内容 |
+|---|---|
+| `LazyQuiz-v1.0.3-windows-x64-Agent-app.zip` | 完整程序 + `ai-pack` 本地 AI 运行时 / DLL（约 843MB，不含模型） |
+| `Qwen3-8B-Q4_K_M.gguf.part001` / `part002` / `part003` | Qwen3-8B Q4_K_M 模型分卷（各约 1.6–1.7GB，合计 5,027,783,488 字节） |
+
+使用步骤：
+1. 下载以上 4 个文件到同一目录，解压 `LazyQuiz-v1.0.3-windows-x64-Agent-app.zip` 得到 `LazyQuiz` 文件夹（不要在压缩包里直接运行 exe）。
+2. 把 3 个 `Qwen3-8B-Q4_K_M.gguf.part00x` 放进 `LazyQuiz\ai-pack\models\`（与 `合并模型.bat` 同目录）。
+3. 双击 `合并模型.bat`，用 Windows 自带 `copy /b` 合并出 `Qwen3-8B-Q4_K_M.gguf`（约 4.8GB；需要约 10GB 临时剩余空间，合并后可删除分卷）。也可手动执行：
+   `copy /b Qwen3-8B-Q4_K_M.gguf.part001+Qwen3-8B-Q4_K_M.gguf.part002+Qwen3-8B-Q4_K_M.gguf.part003 Qwen3-8B-Q4_K_M.gguf`
+4. 双击 `LazyQuiz.exe`；在「设置 → 本地 AI」确认本地 AI（默认 `http://127.0.0.1:18080/v1`、模型 `qwen3-8b`），然后在「导入审校」页点击「AI 识别文档…」。
+
+模型 SHA-256：`d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785`。本地 AI 建议 NVIDIA 独显、显存 8GB 及以上；没有合适显卡时规则解析、OCR、刷题等其余功能仍可正常离线使用。
+
 ### 方式 B：源码运行
 
 环境：Python 3.11+（Windows 10/11 优先）。
