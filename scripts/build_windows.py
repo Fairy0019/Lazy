@@ -135,7 +135,18 @@ def make_zip(exe_dir: Path) -> Path:
     return zip_path
 
 
+def _configure_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main() -> int:
+    _configure_stdio()
     parser = argparse.ArgumentParser(description="Build the LazyQuiz Windows package.")
     parser.add_argument("--no-ocr", action="store_true", help="build without the optional OCR component")
     parser.add_argument("--skip-zip", action="store_true", help="do not create the zip archive")
