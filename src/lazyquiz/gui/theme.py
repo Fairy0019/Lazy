@@ -959,6 +959,17 @@ def apply_icon(window: tk.Misc) -> None:
     except Exception:
         pass
     apply_titlebar_theme(window)
+    # Toplevels often call ``transient()`` / geometry setup after apply_icon();
+    # re-apply once the native window is mapped and its owner is final.
+    try:
+        window.bind(
+            "<Map>",
+            lambda _event, target=window: apply_titlebar_theme(target),
+            add="+",
+        )
+        window.after(80, lambda target=window: apply_titlebar_theme(target))
+    except Exception:
+        pass
 
 
 def enable_dpi_awareness() -> None:

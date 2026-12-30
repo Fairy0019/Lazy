@@ -193,6 +193,7 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         window = app._subjective_window
         assert window is not None and window.mode == "browse"
         assert window.revealed is True
+        assert window.reveal_btn.winfo_manager() == ""
         assert window.answer_scroll.winfo_manager() == "grid"
         assert any(text.startswith("· 马克思主义") for text in _label_texts(window.answer_body))
         # Hiding hints re-renders browse mode too (reference answer stays).
@@ -217,13 +218,16 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert window is not None and window.mode == "recall"
         assert window.revealed is False
         assert window.answer_scroll.winfo_manager() == ""
+        assert window.reveal_btn.winfo_manager() == "pack"
         window.input_var.set("keyboard")
         window._on_input_mode_changed()
         app.update()
         window.answer_input.insert("1.0", "我们要坚持同中国具体实际相结合，并坚持马克思主义。")
-        window._reveal()
+        # Mouse-only users can click the explicit reveal button.
+        window.reveal_btn.invoke()
         app.update()
         assert window.revealed is True
+        assert window.reveal_btn.winfo_manager() == ""
         assert window.answer_scroll.winfo_manager() == "grid"
         coverage = window._coverage
         assert coverage is not None

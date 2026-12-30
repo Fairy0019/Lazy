@@ -236,7 +236,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.paper_hint_card.grid(row=0, column=0, sticky="ew")
         tk.Label(
             self.paper_hint_card,
-            text="纸笔模式：先在纸上写下要点，再点击下方“显示参考答案（空格）”。",
+            text="纸笔模式：先在纸上写下要点，再点击右下角“显示参考答案（空格）”。",
             bg=T.SURFACE,
             fg=T.PRIMARY_DARK,
             font=T.font(self, 10),
@@ -304,6 +304,16 @@ class SubjectiveCardWindow(tk.Toplevel):
             footer_actions, "跳过 →", self._next, kind="secondary", size=9, takefocus=0
         )
         self.next_btn.pack(side="left", padx=(T.px(self, 8), 0))
+
+        self.reveal_btn = make_button(
+            footer_actions,
+            "显示参考答案（空格）",
+            self._reveal,
+            kind="primary",
+            size=10,
+            takefocus=0,
+        )
+        self.reveal_btn.pack(side="right")
 
         self.rated_label = tk.Label(
             footer_actions, text="", bg=T.SURFACE, fg=T.PRIMARY_DARK, font=T.font(self, 10, "bold")
@@ -739,6 +749,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.next_btn.configure(state="disabled" if at_end else "normal")
         if self.mode == "browse":
             self.next_btn.configure(text="下一张 →")
+            self.reveal_btn.pack_forget()
             self.rating_frame.pack_forget()
             self.rated_label.pack_forget()
             self.hint_label.configure(
@@ -748,17 +759,21 @@ class SubjectiveCardWindow(tk.Toplevel):
 
         rated = self.ratings.get(self.index)
         if rated:
+            self.reveal_btn.pack_forget()
             self.rating_frame.pack_forget()
             self.rated_label.configure(
                 text=f"本次已自评：{RATING_LABELS[rated]}（不重复记录）"
             )
             self.rated_label.pack(side="right")
         elif self.revealed:
+            self.reveal_btn.pack_forget()
             self.rated_label.pack_forget()
             self.rating_frame.pack(side="right")
         else:
             self.rating_frame.pack_forget()
             self.rated_label.pack_forget()
+            self.reveal_btn.pack_forget()
+            self.reveal_btn.pack(side="right")
 
         self.next_btn.configure(text="下一张 →" if self.revealed else "跳过 →")
         if self._all_done():
@@ -786,11 +801,11 @@ class SubjectiveCardWindow(tk.Toplevel):
         else:
             if self.input_var.get() == "keyboard":
                 self.hint_label.configure(
-                    text="在输入框里作答后，按 Ctrl+Enter 或空格 / 回车显示参考答案 · ←/→ 跳过"
+                    text="在输入框里作答后，点右下角「显示参考答案」或按 Ctrl+Enter · ←/→ 跳过"
                 )
             else:
                 self.hint_label.configure(
-                    text="先在纸上作答，再按空格 / 回车显示参考答案 · ←/→ 跳过"
+                    text="先在纸上作答，再点右下角「显示参考答案」或按空格 / 回车 · ←/→ 跳过"
                 )
 
     # ------------------------------------------------------------------
