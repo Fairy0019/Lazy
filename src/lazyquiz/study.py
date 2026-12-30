@@ -9,7 +9,7 @@ import random
 import time
 from collections.abc import Iterable
 
-from .schema import TYPE_LABELS, question_key
+from .schema import REFERENCE_TYPES, TYPE_LABELS, question_key
 
 MODE_LABELS = {
     "quick": "快速练习",
@@ -93,11 +93,28 @@ def format_question_text(
     """Human-readable question block used in previews, results and wrong book."""
 
     qtype = str(question.get("type", ""))
-    head = f"【{TYPE_LABELS.get(qtype, qtype)}】"
+    label = (
+        str(question.get("category") or "").strip()
+        if qtype in REFERENCE_TYPES
+        else TYPE_LABELS.get(qtype, qtype)
+    )
+    head = f"【{label or TYPE_LABELS.get(qtype, qtype)}】"
     if question.get("chapter"):
         head += f" {question['chapter']}"
     if question.get("bank_name"):
         head += f"  ·  {question['bank_name']}"
+    if qtype in REFERENCE_TYPES:
+        lines = [head, str(question.get("stem", "")), ""]
+        reference = str(question.get("reference_answer") or "").strip()
+        if reference:
+            lines.append("参考答案：")
+            lines.append(reference)
+        else:
+            lines.append("参考答案：（原文未提供）")
+        if question.get("analysis"):
+            lines.append("")
+            lines.append("解析：" + str(question["analysis"]))
+        return "\n".join(lines)
     lines = [head, str(question.get("stem", "")), ""]
     for option in question.get("options") or []:
         lines.append(f"{option.get('key', '?')}. {option.get('text', '')}")

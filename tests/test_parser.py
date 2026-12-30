@@ -655,7 +655,7 @@ def test_question_number_glued_to_stem_after_options():
     assert [q.answer for q in result.questions] == [["A", "B", "C"], ["B", "D"]]
 
 
-def test_subjective_sections_are_skipped():
+def test_subjective_sections_become_reference_cards_and_are_not_objective_questions():
     result = parse(
         "导论 测试章节",
         "一、选择题",
@@ -689,13 +689,28 @@ def test_subjective_sections_are_skipped():
         "答案：C",
     )
     assert result.issues == []
-    assert [q.stem for q in result.questions] == ["客观题一（ ）。", "客观题二（ ）。"]
-    assert [q.answer for q in result.questions] == [["B"], ["C"]]
-    assert [q.chapter for q in result.questions] == ["导论 测试章节", "第一章 下一章"]
-    assert result.stats["total"] == 2
+    objective = [q for q in result.questions if q.type in ("single", "multiple", "judge")]
+    reference = [q for q in result.questions if q.type in ("subjective", "translation", "cloze", "reference")]
+    assert [q.stem for q in objective] == ["客观题一（ ）。", "客观题二（ ）。"]
+    assert [q.answer for q in objective] == [["B"], ["C"]]
+    assert [q.chapter for q in objective] == ["导论 测试章节", "第一章 下一章"]
+    assert result.stats["total"] == 4
+    assert result.stats["objective_total"] == 2
+    assert result.stats["reference_total"] == 2
+    assert len(reference) == 2
+    card = reference[0]
+    assert card.type == "subjective"
+    assert card.stem == "主观题一是什么？"
+    assert card.chapter == "导论 测试章节"
+    assert "一大段主观题答案" in card.reference_answer
+    # The duplicate from the first subjective section was paired with its
+    # answered copy (keeping the richer answer) instead of becoming a stub.
+    assert reference[1].stem == "主观题二是什么？"
+    assert reference[1].reference_answer == ""
+    assert result.stats["no_answer_cards"] == 1
 
 
-def test_subjective_section_after_answer_header_is_skipped():
+def test_subjective_section_after_answer_header_becomes_reference_card():
     result = parse(
         "一、单选题",
         "1. 题一（  ）。",
@@ -716,6 +731,12 @@ def test_subjective_section_after_answer_header_is_skipped():
         "答案：B",
     )
     assert result.issues == []
-    assert [q.stem for q in result.questions] == ["题一（ ）。", "题二（ ）。"]
-    assert [q.answer for q in result.questions] == [["A"], ["B"]]
-    assert [q.chapter for q in result.questions] == ["", "第二章 新的一章"]
+    objective = [q for q in result.questions if q.type in ("single", "multiple", "judge")]
+    reference = [q for q in result.questions if q.type in ("subjective", "translation", "cloze", "reference")]
+    assert [q.stem for q in objective] == ["题一（ ）。", "题二（ ）。"]
+    assert [q.answer for q in objective] == [["A"], ["B"]]
+    assert [q.chapter for q in objective] == ["", "第二章 新的一章"]
+    assert len(reference) == 1
+    assert reference[0].stem == "主观题一是什么？"
+    assert reference[0].reference_answer == "一段话。"
+    assert reference[0].chapter == ""

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from .cards import DEFAULT_INTERVALS, normalize_intervals
 from .textnorm import clean_text
 
 
@@ -24,6 +25,10 @@ class AppSettings:
     exam_count: int = 20
     exam_minutes: int = 0
     theme_mode: str = "light"  # "light" or "dark"
+    # Subjective / reference-card spaced revisit intervals (days).
+    subjective_intervals: list[int] = field(default_factory=lambda: list(DEFAULT_INTERVALS))
+    # Cram mode ignores due dates so every card can be practised any time.
+    subjective_cram: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -40,7 +45,12 @@ class AppSettings:
                 continue
             value = data[name]
             current = getattr(settings, name)
-            if name in int_fields:
+            if name == "subjective_intervals":
+                settings.subjective_intervals = normalize_intervals(value)
+            elif name == "subjective_cram":
+                if isinstance(value, bool):
+                    settings.subjective_cram = value
+            elif name in int_fields:
                 if isinstance(value, bool):
                     continue
                 try:

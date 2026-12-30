@@ -50,11 +50,20 @@ def _print_issues(issues: list[Issue], *, stream=None) -> None:
 
 def _format_summary(result: ExtractionResult) -> str:
     stats = result.stats
+    if stats.get("reference_total"):
+        reference = (
+            f"；对照卡片 {stats.get('reference_total', 0)} 张："
+            f"主观题 {stats.get('subjective', 0)} / 翻译 {stats.get('translation', 0)}"
+            f" / 填空 {stats.get('cloze', 0)} / 其他对照 {stats.get('reference', 0)}"
+            f"，其中无答案卡片 {stats.get('no_answer_cards', 0)} 张"
+        )
+    else:
+        reference = ""
     return (
         f"共 {stats.get('total', 0)} 题"
         f"（单选 {stats.get('single', 0)} / 多选 {stats.get('multiple', 0)}"
-        f" / 判断 {stats.get('judge', 0)}），"
-        f"已填答案 {stats.get('answered', 0)}，缺答案 {stats.get('missing_answers', 0)}"
+        f" / 判断 {stats.get('judge', 0)}{reference}），"
+        f"客观题已填答案 {stats.get('answered', 0)}，缺答案 {stats.get('missing_answers', 0)}"
         f"，提示 {len(result.issues)} 条。"
     )
 
@@ -106,6 +115,12 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             _print_issues(result.issues[:40], stream=info_stream)
             if len(result.issues) > 40:
                 print(f"  …… 另有 {len(result.issues) - 40} 条未显示", file=info_stream)
+        elif result.stats.get("no_answer_cards"):
+            print(
+                "客观题已全部识别到答案；对照卡片中有 "
+                f"{result.stats.get('no_answer_cards', 0)} 张无答案卡片（可保留，稍后在审校补充）。",
+                file=info_stream,
+            )
         else:
             print("全部题目已识别到答案，可以直接使用。", file=info_stream)
 

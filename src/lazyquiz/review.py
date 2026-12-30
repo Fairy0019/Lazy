@@ -15,7 +15,8 @@ from pathlib import Path
 
 from .diagnostics import Issue
 from .pipeline import ExtractionResult
-from .schema import TYPES, Bank, Option, Question, validate_bank
+from .reference import build_answer_points
+from .schema import OBJECTIVE_TYPES, REFERENCE_TYPES, TYPES, Bank, Option, Question, validate_bank
 from .textnorm import preview
 
 _OPTION_KEY_RE = re.compile(r"^[A-H]$")
@@ -35,6 +36,8 @@ _CONTENT_CODES = frozenset(
         "single_answer_count",
         "judge_answer_count",
         "answer_unresolved",
+        "empty_point_text",
+        "empty_keyword",
     }
 )
 
@@ -65,6 +68,21 @@ def check_question(question: Question) -> list[Issue]:
     qtype = question.type
     if qtype not in TYPES:
         add("question_type", f"第 {number} 题题型无效：{qtype!r}")
+        return issues
+
+    if qtype in REFERENCE_TYPES:
+        # Reference cards are not auto-graded.  An empty reference answer is a
+        # legitimate "no-answer card", not an error.
+        for position, point in enumerate(question.answer_points or [], start=1):
+            if not isinstance(point, dict) or not str(point.get("text", "")).strip():
+                add("empty_point_text", f"第 {number} 题第 {position} 个要点内容为空")
+                continue
+            keywords = point.get("keywords")
+            if keywords is not None and (
+                not isinstance(keywords, list)
+                or any(not isinstance(keyword, str) or not keyword.strip() for keyword in keywords)
+            ):
+                add("empty_keyword", f"第 {number} 题第 {position} 个要点存在空关键词")
         return issues
 
     if qtype == "judge":
@@ -217,23 +235,42 @@ class ReviewSession:
         flagged = sum(
             1 for index0 in range(len(questions)) if self.question_has_issues(index0)
         )
+        objective = [q for q in questions if q.type in OBJECTIVE_TYPES]
+        reference = [q for q in questions if q.type in REFERENCE_TYPES]
         return {
             "total": len(questions),
-            "single": sum(1 for q in questions if q.type == "single"),
-            "multiple": sum(1 for q in questions if q.type == "multiple"),
-            "judge": sum(1 for q in questions if q.type == "judge"),
-            "answered": sum(1 for q in questions if q.answer),
-            "missing_answers": sum(1 for q in questions if not q.answer),
+            "objective_total": len(objective),
+            "reference_total": len(reference),
+            "single": sum(1 for q in objective if q.type == "single"),
+            "multiple": sum(1 for q in objective if q.type == "multiple"),
+            "judge": sum(1 for q in objective if q.type == "judge"),
+            "subjective": sum(1 for q in reference if q.type == "subjective"),
+            "translation": sum(1 for q in reference if q.type == "translation"),
+            "cloze": sum(1 for q in reference if q.type == "cloze"),
+            "reference": sum(1 for q in reference if q.type == "reference"),
+            "answered": sum(1 for q in objective if q.answer),
+            "missing_answers": sum(1 for q in objective if not q.answer),
+            "no_answer_cards": sum(1 for q in reference if not q.reference_answer.strip()),
             "flagged_questions": flagged,
             "issues": len(issues),
             "doc_issues": len(self._doc_issues),
             "chapters": len({q.chapter for q in questions if q.chapter}),
         }
 
+    def rebuild_reference_points(self, index0: int) -> None:
+        """Recompute points + keywords from the current reference answer."""
+
+        question = self.bank.questions[index0]
+        if question.type not in REFERENCE_TYPES:
+            return
+        answer = question.reference_answer.strip()
+        question.answer_points = build_answer_points(answer) if answer else []
+        self.dirty = True
+
     # -- type switching helpers (used by the GUI) -------------------------
 
     def change_type(self, index0: int, new_type: str) -> None:
-        """Switch question type while keeping the state as consistent as possible."""
+        """Switch question type (including objective <-> reference cards)."""
 
         if new_type not in TYPES:
             return
@@ -241,6 +278,29 @@ class ReviewSession:
         if question.type == new_type:
             return
         old_type = question.type
+        if question.type in REFERENCE_TYPES and new_type in OBJECTIVE_TYPES:
+            question.type = new_type
+            question.category = ""
+            question.reference_answer = ""
+            question.answer_points = []
+            if new_type == "judge":
+                question.options = [Option("A", "对"), Option("B", "错")]
+            else:
+                question.options = [Option(key, "") for key in "ABCD"]
+            question.answer = []
+            self.dirty = True
+            return
+        if question.type in OBJECTIVE_TYPES and new_type in REFERENCE_TYPES:
+            from .schema import TYPE_LABELS
+
+            question.type = new_type
+            question.options = []
+            question.answer = []
+            question.category = TYPE_LABELS.get(new_type, "")
+            question.reference_answer = ""
+            question.answer_points = []
+            self.dirty = True
+            return
         if new_type == "judge":
             # Map old A/B answers onto 对/错; anything else is cleared.
             answer = [key for key in question.answer if key in ("A", "B")]
@@ -292,8 +352,63 @@ class ReviewSession:
         return target
 
 
+def session_from_bank_file(path: str | Path) -> ReviewSession:
+    """Open an existing library bank JSON as an editable :class:`ReviewSession`.
+
+    This makes saved no-answer reference cards editable later: the user can
+    open the bank in the review workbench, fill in reference answers / points,
+    and save the JSON back to the library.
+    """
+
+    from .library import load_bank_file
+
+    target = Path(path)
+    loaded = load_bank_file(target)
+    questions: list[Question] = []
+    for index, item in enumerate(loaded.questions, start=1):
+        qtype = str(item.get("type") or "")
+        common: dict = {
+            "no": int(item.get("no") or index),
+            "type": qtype,
+            "stem": str(item.get("stem") or ""),
+            "analysis": str(item.get("analysis") or ""),
+            "chapter": str(item.get("chapter") or ""),
+            "tags": list(item.get("tags") or []),
+            "difficulty": item.get("difficulty"),
+        }
+        if qtype in REFERENCE_TYPES:
+            common.update(
+                category=str(item.get("category") or ""),
+                reference_answer=str(item.get("reference_answer") or ""),
+                answer_points=copy.deepcopy(item.get("answer_points") or []),
+            )
+            questions.append(Question(**common))
+        else:
+            options = [Option(str(opt.get("key")), str(opt.get("text"))) for opt in item.get("options") or []]
+            if qtype == "judge" and not options:
+                options = [Option("A", "对"), Option("B", "错")]
+            common.update(options=options, answer=list(item.get("answer") or []))
+            questions.append(Question(**common))
+    bank = Bank(
+        name=loaded.name,
+        questions=questions,
+        subject=loaded.subject,
+        description=loaded.description,
+        source_file=loaded.source_file,
+    )
+    result = ExtractionResult(
+        bank=bank,
+        issues=[],
+        stats={"total": len(questions)},
+        source_path=str(target),
+        format="json",
+    )
+    return ReviewSession(result)
+
+
 __all__ = [
     "ReviewSession",
     "SaveValidationError",
     "check_question",
+    "session_from_bank_file",
 ]

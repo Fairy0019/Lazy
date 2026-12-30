@@ -2,6 +2,34 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.7.0] - 2026-12-30
+
+### Added
+
+- **主观题 / 对照卡片题型**：`schema.py` 新增 `subjective`（主观题）、`translation`（翻译）、`cloze`（填空）、`reference`（通用对照）及 `category` / `reference_answer` / `answer_points` 字段；无答案卡片合法、不阻塞保存；客观题与对照卡片可通过 `type` 混排在同一个题库 JSON 中。卡片身份使用 `reference + 规范化章节 + 规范化题干`，修改参考答案 / 要点不会重置学习进度。
+- **对照卡片提取第二遍扫描**（`reference_extract.py` + `patterns.py`）：识别 `主观题 / 简答题 / 论述题 / 材料分析题 / 名词解释 / 辨析题`、`翻译题 / 英译汉 / 汉译英`、`填空题 / 完形填空` 以及 `计算题 / 证明题 / 案例题 / 默写题 / 改错题 / 阅读题` 等小节；支持 `答案要点：` / `参考答案：` / `参考译文：` 标记、答案区无逐题标记的写法、重复题干配对（优先保留更完整的答案）、未配对题干保留为无答案卡片、材料分析题公共材料并入小题、Word / PDF 软换行合并。
+- **规则要点拆分与离线关键词**（`reference.py`）：枚举 / 段落 / 分号保守拆分要点，开头引导段并入首个枚举要点；jieba 离线词典（仅名词类词性）+ 书名号 / 引号 / 数量短语提取关键词；同义写法用 `|` 分隔；覆盖提示只做规范化后的字面子串匹配，不显示分数、不判对错，参考答案始终完整展示。
+- **侧边栏「主观题」页与卡片窗口**（`gui/subjective_pages.py`、`gui/subjective_window.py`）：全部卡片 / 待巩固 / 今日到期 / 新卡视图；A 浏览背诵（不写进度）、B 回忆自评（纸笔 / 键盘，独立关键词提示开关，键盘逐要点显示 `✓ 已提及 / ○ 未提及` 关键词标签）、C 待巩固；不会 / 模糊进入待巩固，掌握移出并按 `1 → 3 → 7 → 15 → 30` 天安排下次复习；快捷键 `空格 / 回车 / ← / → / 1 / 2 / 3 / Esc`，输入框内 `Ctrl+Enter` 揭晓。
+- **卡片牌组与调度**（`cards.py`）：`reference_cards` / `reference_reviews` 两张 SQLite 表（与历史记录同库）；可配置复习间隔、冲刺模式忽略到期日；题库删除后仍保留待巩固快照；`build_deck` / `filter_deck` / `deck_stats` 纯函数可测。
+- **审校工作台对照卡片编辑**（`gui/app.py`）：题型单选扩展到 7 种并支持客观题 ↔ 对照卡片互转；可编辑分类标签、参考答案、要点正文、关键词，支持添加 / 删除要点、重新提取要点/关键词；无答案时显示信息提示；统计新增“对照卡”，题型筛选与搜索覆盖对照卡片。
+- **后续补充已保存的无答案卡片**：`review.session_from_bank_file()` 可将本地题库 JSON 重新打开为审校会话；主观题页新增“编辑题库…”按钮（有未保存审校修改时先确认），补充参考答案后覆盖保存原 JSON 即可生效，卡片进度不重置。
+- **导出**（`reference_export.py`）：Markdown / 可打印 HTML（自带打印 CSS、HTML 转义、打印按钮）/ 纯文本；主观题页“导出卡片 ▾”导出当前筛选列表。
+- **设置**：新增 `subjective_intervals`（默认 `[1, 3, 7, 15, 30]`）与 `subjective_cram`（默认关闭）。
+- **打包**：`pyproject.toml` 增加 `jieba>=0.42` 依赖；`scripts/build_windows.py` 使用 `--collect-data jieba` 收集离线词典；版本号更新至 0.7.0。
+
+### Changed
+
+- 客观题练习、组卷考试、错题本、历史记录只处理 `OBJECTIVE_TYPES`；主观题不混入客观题池与统计；首页题库数量显示“客观 / 对照”拆分；题库管理列表显示客观题与对照卡片数量。
+- `parser.py` 不再丢弃主观题内容：`parse_document()` 在客观题结果后追加对照卡片并重新统计（`reference_total`、`subjective`、`translation`、`cloze`、`reference`、`no_answer_cards`）。
+- `library.py` 保留对照卡片字段；`review.py` 增加对照卡片校验、要点重建、混合类型转换；`settings.py` 支持间隔序列与冲刺模式持久化；CLI 摘要显示对照卡片数量与无答案卡片数量。
+- README / `docs/format.md` / `docs/architecture.md` / `docs/roadmap.md` 更新到 v0.7（含英语翻译 / 填空扩展与离线理科题的讨论记录）。
+
+### Tests
+
+- 新增 `tests/test_reference.py`（要点拆分、jieba 关键词、字面覆盖与同义写法、schema 校验、稳定卡片 key、审校重建 / 类型转换、调度序列与重置、SQLite 牌组与快照、孤立卡片、筛选与统计、三种导出与 HTML 转义、翻译 / 填空 / 无答案 / 软换行提取）。
+- 扩展 `tests/test_gui_smoke.py`（可选 GUI 测试）：真实驱动主观题页面 → A 浏览不记录（含隐藏关键词提示）→ B 键盘作答 / 关键词标签 / 隐藏提示 / 自评 → 无答案卡片自评 → C 待巩固只含不会 / 模糊 → 设置字段 → HTML 导出 → “编辑题库…”重新打开已保存题库并补充无答案卡片后覆盖保存。
+- 核心测试 179 用例（另 2 个可选 GUI / Word 测试默认跳过）；真实《毛中特》题库验证：346 题 = 311 客观题 + 35 主观题卡片，0 提示。
+
 ## [0.6.1] - 2026-12-30
 
 ### Added

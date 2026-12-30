@@ -10,7 +10,7 @@ Lazy 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两�
     "subject": "科目（可空）",
     "description": "说明（可空）",
     "source_file": "原文件名.docx",
-    "generator": "lazyquiz 0.6.1"
+    "generator": "lazyquiz 0.7.0"
   },
   "questions": [
     {
@@ -26,10 +26,25 @@ Lazy 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两�
       "answer": ["B"],
       "analysis": "解析文字，可为空字符串。",
       "chapter": "第一章 导论"
+    },
+    {
+      "no": 2,
+      "type": "subjective",
+      "stem": "简述马克思主义中国化时代化的内涵。",
+      "category": "简答题",
+      "reference_answer": "第一，坚持马克思主义立场、观点和方法。\n第二，总结实践经验并上升为理论。",
+      "answer_points": [
+        {"text": "坚持马克思主义立场、观点和方法。", "keywords": ["马克思主义", "立场", "观点"]},
+        {"text": "总结实践经验并上升为理论。", "keywords": ["实践经验", "两个结合|同中国具体实际相结合"]}
+      ],
+      "analysis": "",
+      "chapter": "第一章 导论"
     }
   ]
 }
 ```
+
+`questions` 中可混排客观题与对照卡片；两者通过 `type` 区分。
 
 ## 字段说明
 
@@ -56,10 +71,10 @@ Lazy 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `no` | integer | 建议 | 输出时统一重排为 1..N（与原文题号无关） |
-| `type` | string | 是 | `single` 单选 / `multiple` 多选 / `judge` 判断 |
+| `type` | string | 是 | 客观题：`single` 单选 / `multiple` 多选 / `judge` 判断；对照卡片：`subjective` 主观题 / `translation` 翻译 / `cloze` 填空 / `reference` 通用对照 |
 | `stem` | string | 是 | 题干，非空；不包含选项文本 |
-| `options` | array | 是* | `{"key": "A"-"H", "text": "非空"}`；单选 / 多选至少 2 项；判断题可省略（读取时按 A=对、B=错 处理） |
-| `answer` | array | 是 | 答案字母数组，取值 `A`-`H`；单选题恰好 1 个；判断题恰好 1 个且为 `A`（对）或 `B`（错） |
+| `options` | array | 客观题是* | `{"key": "A"-"H", "text": "非空"}`；单选 / 多选至少 2 项；判断题可省略（读取时按 A=对、B=错 处理）；对照卡片不带 `options` |
+| `answer` | array | 客观题是 | 答案字母数组，取值 `A`-`H`；单选题恰好 1 个；判断题恰好 1 个且为 `A`（对）或 `B`（错）；对照卡片不带 `answer` |
 | `analysis` | string | 否 | 解析，可为空 |
 | `chapter` | string | 否 | 章节标题，可为空 |
 | `tags` | string[] | 否 | 标签 |
@@ -67,12 +82,25 @@ Lazy 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两�
 
 \* 判断题的 `options` 在输出中始终是 `[{"key":"A","text":"对"},{"key":"B","text":"错"}]`。
 
+### 对照卡片字段（`type` 为 `subjective` / `translation` / `cloze` / `reference`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `category` | string | 否 | 原文小节名或自定义分类，例如“简答题”“论述题”“材料分析题”“名词解释”“翻译题”“填空题” |
+| `reference_answer` | string | 是（可为空） | 完整参考答案；空字符串表示**无答案卡片**，合法且不阻塞保存 |
+| `answer_points` | array | 否 | 答案要点数组；每项 `{"text": "非空要点", "keywords": ["关键词", "同义写法1|同义写法2"]}` |
+| `analysis` / `chapter` / `tags` / `difficulty` | — | 否 | 与客观题相同 |
+
+- 对照卡片不使用 `options` 与 `answer`；`keywords` 中的 `|` 表示同一个关键词的等价写法（字面匹配时任一出现即算“已提及”）；`keywords` 只做回忆提示，不参与自动评分。
+- 无答案卡片仍会出现在“主观题”页面，可稍后在审校中补充参考答案和要点。
+- 卡片进度保存在本机 `history.db` 的 `reference_cards` / `reference_reviews` 表中，键由 `reference + 规范化章节 + 规范化题干` 生成；修改参考答案、要点、关键词不会重置进度。
+
 ## 约定
 
 - 判断题答案使用 `A` 表示“对”、`B` 表示“错”，界面 / 后续刷题引擎负责显示成“对 / 错”；
 - 多选题答案是正确选项字母的升序数组，例如 `["A","B","D"]`；
-- 缺答案的草稿题 `answer` 为 `[]`，属于不完整题库：`lazyquiz validate` 默认会报错，加
-  `--allow-missing-answers` 可只检查结构；
+- 客观题缺答案的草稿题 `answer` 为 `[]`，属于不完整题库：`lazyquiz validate` 默认会报错，加
+  `--allow-missing-answers` 可只检查结构；对照卡片 `reference_answer` 为空是合法的无答案卡片，不需要 `--allow-missing-answers`；
 - 读取方可忽略不认识的附加字段；写入方不应依赖 `generator` 等扩展字段。
 
 ## 兼容性
@@ -86,9 +114,9 @@ Lazy 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、两�
 `lazyquiz validate <file.json>`（或 Python 中的 `lazyquiz.validate_bank(data)`）会检查：
 
 - 顶层类型、`schema_version`、`questions` 非空；
-- 每题题型、题干、选项数量 / 编号唯一性 / 文本非空；
-- 答案项是否合法、是否在选项范围内、单选 / 判断题答案个数；
-- `tags`、`difficulty`、`analysis`、`chapter` 类型。
+- 每题题型、题干、`tags`、`difficulty`、`analysis`、`chapter` 类型；
+- 客观题：选项数量 / 编号唯一性 / 文本非空；答案项是否合法、是否在选项范围内、单选 / 判断题答案个数；
+- 对照卡片：`category` 为字符串、`reference_answer` 为字符串（可为空）、`answer_points` 为数组且每个要点 `text` 非空、`keywords` 为非空字符串数组（字符串内部可用 `|` 分隔等价写法）。
 
 返回的是一组 `Issue`（`code`、`message`、`severity` 等），而不是第一个错误，方便一次修完。
 

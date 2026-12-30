@@ -15,8 +15,10 @@ from tkinter import filedialog, messagebox, ttk
 from .. import __version__
 from ..ai import AIConfig, AIError, config_from_settings, endpoint_url, extract_file_with_ai
 from ..ai import test_connection as ai_test_connection
+from ..cards import format_intervals, normalize_intervals
 from ..history import now_iso
 from ..library import BankImportError, LoadedBank, flatten_questions
+from ..schema import OBJECTIVE_TYPES
 from ..settings import AppSettings
 from ..storage import open_folder
 from ..study import (
@@ -30,10 +32,12 @@ from ..study import (
 )
 from . import theme as T
 from .study_window import BankPreviewWindow, ResultWindow, ScrollArea, StudyWindow
+from .subjective_pages import SubjectivePagesMixin
 from .theme import bind_click, make_button, px
 
 NAV_ITEMS = [
     ("home", "开始练习"),
+    ("subjective", "主观题"),
     ("exam", "组卷考试"),
     ("banks", "题库管理"),
     ("wrong", "错题本"),
@@ -43,13 +47,17 @@ NAV_ITEMS = [
 ]
 
 PAGE_META = {
-    "home": ("开始练习", "选择题库和练习模式，开始今天的复习"),
-    "exam": ("组卷考试", "多选题库与题型，设置题量和时长，交卷后统一判分"),
+    "home": ("开始练习", "客观题（单选 / 多选 / 判断）：选择题库和练习模式，开始今天的复习"),
+    "subjective": (
+        "主观题与对照题",
+        "简答 / 论述 / 材料分析 / 名词解释 / 翻译 / 填空等参考答案卡片：浏览、回忆自评与待巩固",
+    ),
+    "exam": ("组卷考试", "多选题库与客观题型，设置题量和时长，交卷后统一判分"),
     "banks": ("题库管理", "导入 JSON 题库、查看或删除已有题库"),
-    "wrong": ("错题本", "最近一次作答错误的题目；重做正确后自动移出"),
+    "wrong": ("错题本", "客观题最近一次作答错误的题目；重做正确后自动移出"),
     "history": ("历史记录", "双击任意记录查看每次答题的详情"),
     "review": ("导入与审校", "把 Word / PDF 题库文档变成可练习的 JSON"),
-    "settings": ("设置", "本地 AI、在线 API（可选）与数据目录"),
+    "settings": ("设置", "本地 AI、在线 API（可选）、主观题复习间隔与数据目录"),
 }
 
 STUDY_MODE_CARDS = [
@@ -62,7 +70,7 @@ STUDY_MODE_CARDS = [
 ]
 
 
-class StudyPagesMixin:
+class StudyPagesMixin(SubjectivePagesMixin):
     """Mixin for :class:`lazyquiz.gui.app.LazyApp` implementing study features."""
 
     # ------------------------------------------------------------------
@@ -162,6 +170,7 @@ class StudyPagesMixin:
         self.status_right.configure(text="全部数据保存在本机 · 离线可用")
         refreshers: dict[str, Callable[[], None]] = {
             "home": self._refresh_home_page,
+            "subjective": self._refresh_subjective_page,
             "exam": self._refresh_exam_page,
             "banks": self._refresh_banks_page,
             "wrong": self._refresh_wrong_page,
@@ -320,7 +329,12 @@ class StudyPagesMixin:
                 "",
                 "end",
                 iid=bank.path.name,
-                values=(bank.name, bank.subject or "未分类", f"{bank.question_count} 题"),
+                values=(
+                    bank.name,
+                    bank.subject or "未分类",
+                    f"{bank.objective_count} 客观"
+                    + (f" + {bank.reference_count} 对照" if bank.reference_count else ""),
+                ),
             )
         if self.banks:
             self.home_empty_frame.pack_forget()
@@ -374,7 +388,18 @@ class StudyPagesMixin:
         if bank is None:
             messagebox.showinfo("提示", "请先选择一个题库；如果还没有题库，请到“题库管理”或“导入审校”导入。", parent=self)
             return
-        pool = flatten_questions([bank])
+        pool = [
+            question
+            for question in flatten_questions([bank])
+            if question.get("type") in OBJECTIVE_TYPES
+        ]
+        if not pool:
+            messagebox.showinfo(
+                "提示",
+                "这个题库里没有客观题（单选 / 多选 / 判断）。\n主观题与对照题请到“主观题”页面学习。",
+                parent=self,
+            )
+            return
         questions = pick_questions(pool, mode, count)
         self._start_study(questions, mode, MODE_LABELS.get(mode, mode), record_mode=mode)
 
@@ -574,7 +599,12 @@ class StudyPagesMixin:
             self._exam_preselect_file = None
         listbox.delete(0, "end")
         for bank in self.banks:
-            listbox.insert("end", f"{bank.name}（{bank.question_count} 题）")
+            listbox.insert(
+                "end",
+                f"{bank.name}（客观题 {bank.objective_count} 道"
+                + (f"，对照卡片 {bank.reference_count} 张" if bank.reference_count else "")
+                + "）",
+            )
         for index, bank in enumerate(self.banks):
             if bank.path.name in previous:
                 listbox.selection_set(index)
@@ -588,6 +618,7 @@ class StudyPagesMixin:
         indices = self.exam_bank_list.curselection()
         types = {key for key, var in self.exam_type_vars.items() if var.get()}
         selected_banks = [self.banks[index] for index in indices if 0 <= index < len(self.banks)]
+        types = types & set(OBJECTIVE_TYPES)
         pool = [q for q in flatten_questions(selected_banks) if q.get("type") in types] if types else []
         return pool, types, selected_banks
 
@@ -684,7 +715,7 @@ class StudyPagesMixin:
         for column, heading, width, anchor in (
             ("name", "题库名称", 260, "w"),
             ("subject", "科目", 130, "w"),
-            ("count", "题目数", 74, "center"),
+            ("count", "题目数", 180, "center"),
             ("file", "文件名", 180, "w"),
             ("source", "来源文档", 180, "w"),
         ):
@@ -705,6 +736,11 @@ class StudyPagesMixin:
         tree = self.bank_tree
         tree.delete(*tree.get_children())
         for bank in self.banks:
+            count_text = (
+                f"{bank.question_count}（客观 {bank.objective_count} / 对照 {bank.reference_count}）"
+                if bank.reference_count
+                else str(bank.question_count)
+            )
             tree.insert(
                 "",
                 "end",
@@ -712,13 +748,17 @@ class StudyPagesMixin:
                 values=(
                     bank.name,
                     bank.subject or "—",
-                    bank.question_count,
+                    count_text,
                     bank.path.name,
                     bank.source_file or "—",
                 ),
             )
         total_questions = sum(bank.question_count for bank in self.banks)
-        summary = f"共 {len(self.banks)} 个题库、{total_questions} 道题。"
+        total_reference = sum(bank.reference_count for bank in self.banks)
+        summary = f"共 {len(self.banks)} 个题库、{total_questions} 道题"
+        if total_reference:
+            summary += f"（其中对照卡片 {total_reference} 张）"
+        summary += "。"
         if self.invalid_banks:
             summary += f"  ⚠ {len(self.invalid_banks)} 个文件格式错误。"
         self.banks_summary_label.configure(text=summary)
@@ -1221,9 +1261,62 @@ class StudyPagesMixin:
         )
         self.test_online_btn.pack(side="left")
 
+        # --- Subjective review card ------------------------------------
+        subj_card = self._card(inner)
+        subj_card.grid(row=2, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 10)))
+        subj_pad = tk.Frame(subj_card, bg=T.SURFACE)
+        subj_pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
+        tk.Label(
+            subj_pad, text="主观题复习间隔", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")
+        ).pack(anchor="w")
+        tk.Label(
+            subj_pad,
+            text="在主观题页面用 B 回忆自评标记“掌握”后，会按下面的天数间隔安排下次复习；"
+            "标记“不会 / 模糊”的卡片进入待巩固，不设日期。",
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(9),
+            justify="left",
+            wraplength=px(self, 760),
+            anchor="w",
+        ).pack(anchor="w", pady=(px(self, 4), px(self, 8)))
+        intervals_row = tk.Frame(subj_pad, bg=T.SURFACE)
+        intervals_row.pack(anchor="w", pady=(0, px(self, 6)))
+        tk.Label(
+            intervals_row, text="复习间隔（天）", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
+        ).pack(side="left")
+        self.subjective_intervals_var = tk.StringVar(
+            value=format_intervals(self.settings.subjective_intervals)
+        )
+        self.subjective_intervals_entry = ttk.Entry(
+            intervals_row, textvariable=self.subjective_intervals_var, width=26, font=self._font(10)
+        )
+        self.subjective_intervals_entry.pack(side="left", padx=(px(self, 8), px(self, 8)))
+        tk.Label(
+            intervals_row,
+            text="用逗号分隔，默认 1, 3, 7, 15, 30；最大 365 天",
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(8),
+        ).pack(side="left")
+        self.subjective_cram_var = tk.BooleanVar(value=bool(self.settings.subjective_cram))
+        tk.Checkbutton(
+            subj_pad,
+            text="冲刺模式：忽略到期日（所有卡片随时可练；“今日到期”也会显示全部卡片）",
+            variable=self.subjective_cram_var,
+            bg=T.SURFACE,
+            activebackground=T.SURFACE,
+            fg=T.TEXT,
+            selectcolor=T.SURFACE,
+            highlightthickness=0,
+            bd=0,
+            font=self._font(9),
+            cursor="hand2",
+        ).pack(anchor="w")
+
         # --- Data card -------------------------------------------------
         data_card = self._card(inner)
-        data_card.grid(row=2, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 10)))
+        data_card.grid(row=3, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 10)))
         data_pad = tk.Frame(data_card, bg=T.SURFACE)
         data_pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
         tk.Label(data_pad, text="数据与隐私", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
@@ -1257,7 +1350,7 @@ class StudyPagesMixin:
         ).pack(side="left", padx=(px(self, 8), 0))
 
         save_row = tk.Frame(inner, bg=T.BG)
-        save_row.grid(row=3, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 16)))
+        save_row.grid(row=4, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 16)))
         make_button(save_row, "保存设置", self._on_save_settings, kind="primary").pack(side="left")
         tk.Label(
             save_row,
@@ -1282,6 +1375,8 @@ class StudyPagesMixin:
         self.online_url_var.set(settings.online_base_url)
         self.online_model_var.set(settings.online_model)
         self.online_key_var.set(settings.online_api_key)
+        self.subjective_intervals_var.set(format_intervals(settings.subjective_intervals))
+        self.subjective_cram_var.set(bool(settings.subjective_cram))
         self.data_dir_label.configure(text=str(self.data_dir))
 
     # -- theme switching ---------------------------------------------------
@@ -1305,12 +1400,17 @@ class StudyPagesMixin:
             self._refresh_theme_controls()
             return False
         study = getattr(self, "_study_window", None)
+        subjective = getattr(self, "_subjective_window", None)
         try:
             study_open = study is not None and study.winfo_exists()
         except Exception:
             study_open = False
-        if study_open:
-            messagebox.showinfo("提示", "请先结束当前练习 / 考试窗口，再切换主题。", parent=self)
+        try:
+            subjective_open = subjective is not None and subjective.winfo_exists()
+        except Exception:
+            subjective_open = False
+        if study_open or subjective_open:
+            messagebox.showinfo("提示", "请先结束当前练习 / 考试 / 主观题窗口，再切换主题。", parent=self)
             self._refresh_theme_controls()
             return False
         if mode == T.current_theme() and self.settings.theme_mode == mode:
@@ -1348,6 +1448,7 @@ class StudyPagesMixin:
         self._loading = False
         self._loading_filters = False
         self._study_window = None
+        self._subjective_window = None
         self._result_window = None
 
         self._setup_style()
@@ -1398,6 +1499,10 @@ class StudyPagesMixin:
         settings.online_base_url = self.online_url_var.get().strip()
         settings.online_model = self.online_model_var.get().strip()
         settings.online_api_key = self.online_key_var.get().strip()
+        settings.subjective_intervals = normalize_intervals(
+            self.subjective_intervals_var.get()
+        )
+        settings.subjective_cram = bool(self.subjective_cram_var.get())
         return settings
 
     def _on_save_settings(self) -> None:

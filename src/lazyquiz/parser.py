@@ -43,7 +43,7 @@ from .patterns import (
     match_question_start,
     parse_option_line,
 )
-from .schema import TYPE_LABELS, Option, Question
+from .schema import OBJECTIVE_TYPES, REFERENCE_TYPES, TYPE_LABELS, Option, Question
 from .textnorm import clean_multiline, clean_text, nfkc, normalize_line, preview, smart_join
 
 _PAGE_NOISE_RE = re.compile(
@@ -720,18 +720,31 @@ class _Parser:
             _finalize_question(index, raw, self.keys, issues)
             for index, raw in enumerate(self.raw_questions, start=1)
         ]
-        stats = {
-            "total": len(questions),
-            "single": sum(1 for q in questions if q.type == "single"),
-            "multiple": sum(1 for q in questions if q.type == "multiple"),
-            "judge": sum(1 for q in questions if q.type == "judge"),
-            "answered": sum(1 for q in questions if q.answer),
-            "missing_answers": sum(1 for q in questions if not q.answer),
-            "chapters": len({q.chapter for q in questions if q.chapter}),
-            "key_lines": self.key_lines,
-            "key_tables": self.key_tables,
-        }
+        stats = _compute_stats(questions, self.key_lines, self.key_tables)
         return ParseResult(questions=questions, issues=issues, stats=stats)
+
+
+def _compute_stats(questions: list[Question], key_lines: int, key_tables: int) -> dict[str, int]:
+    objective = [q for q in questions if q.type in OBJECTIVE_TYPES]
+    reference = [q for q in questions if q.type in REFERENCE_TYPES]
+    return {
+        "total": len(questions),
+        "objective_total": len(objective),
+        "reference_total": len(reference),
+        "single": sum(1 for q in objective if q.type == "single"),
+        "multiple": sum(1 for q in objective if q.type == "multiple"),
+        "judge": sum(1 for q in objective if q.type == "judge"),
+        "subjective": sum(1 for q in reference if q.type == "subjective"),
+        "translation": sum(1 for q in reference if q.type == "translation"),
+        "cloze": sum(1 for q in reference if q.type == "cloze"),
+        "reference": sum(1 for q in reference if q.type == "reference"),
+        "answered": sum(1 for q in objective if q.answer),
+        "missing_answers": sum(1 for q in objective if not q.answer),
+        "no_answer_cards": sum(1 for q in reference if not q.reference_answer.strip()),
+        "chapters": len({q.chapter for q in questions if q.chapter}),
+        "key_lines": key_lines,
+        "key_tables": key_tables,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -987,6 +1000,19 @@ def _finalize_question(
 def parse_document(document: Document) -> ParseResult:
     """Parse a loaded document into validated questions plus diagnostics."""
 
+    from .reference_extract import extract_reference_cards
+
     parser = _Parser()
     parser.feed_document(document)
-    return parser.finish()
+    result = parser.finish()
+
+    # Second pass: reference-answer cards (subjective / translation / cloze /
+    # generic direct-compare).  Kept separate from objective scoring.
+    reference_questions = extract_reference_cards(document)
+    if reference_questions:
+        start = len(result.questions)
+        for offset, question in enumerate(reference_questions, start=1):
+            question.no = start + offset
+        result.questions.extend(reference_questions)
+        result.stats = _compute_stats(result.questions, parser.key_lines, parser.key_tables)
+    return result

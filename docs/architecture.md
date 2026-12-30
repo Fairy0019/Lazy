@@ -24,9 +24,10 @@
 
 - `documents/ir.py`：与格式无关的块级中间表示。`TextBlock` 保存一段正文（可含多行），`TableBlock` 保存表格的二维文本。
 - `documents/loader.py`：按扩展名分发；`.doc` 会在临时目录转换后再按 `.docx` 读取，临时目录用完即删。
-- `parser.py`：行级状态机，输出模型对象与诊断信息。
+- `parser.py`：行级状态机，输出客观题模型对象与诊断信息；`parse_document()` 随后运行第二遍对照卡片提取并合并结果。
+- `reference_extract.py`（v0.7）：独立的对照卡片扫描器，识别主观题 / 翻译 / 填空 / 通用对照小节，收集题干与答案块，配对重复题干、保留无答案卡片；合并 Word / PDF 软换行。
 - `pipeline.py`：把 `Document` 变成 `ExtractionResult`（`Bank` + `Issue` 列表 + 统计）。
-- `schema.py`：输出格式的模型与严格校验（`validate_bank`），以及后续错题本身份用的 `question_key`。
+- `schema.py`：输出格式的模型与严格校验（`validate_bank`），以及历史错题本 / 对照卡片进度用的 `question_key`（客观题 `type + stem + answer`；对照卡片 `reference + 规范化章节 + 规范化题干`）。
 
 ## 读取器细节
 
@@ -164,9 +165,9 @@ ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/ap
 
 ```
 %APPDATA%/LazyQuiz/
-├─ banks/*.json       本地题库（BankLibrary 管理）
-├─ history.db         SQLite（HistoryStore）
-└─ settings.json      AppSettings（AI 端点、默认题量等）
+├─ banks/*.json       本地题库（BankLibrary 管理，可混排客观题与对照卡片）
+├─ history.db         SQLite（HistoryStore 客观题历史/错题 + SubjectiveDeck 对照卡片进度）
+└─ settings.json      AppSettings（AI 端点、默认题量、主题、主观题间隔 / 冲刺模式）
 ```
 
 - `storage.py`：数据目录解析（`--data-dir` / `LAZYQUIZ_DATA_DIR` / 平台默认）、安全文件名、资源定位（示例、文档、图标、`ai-pack`）。
@@ -200,12 +201,52 @@ ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/ap
 - `loader` / `pipeline.extract_file` 透传 `ocr` 参数；CLI `scan --no-ocr` 关闭；默认 `auto` 在安装了 OCR 时自动识别。
 - 测试：`tests/test_ocr.py` 覆盖行清洗 / 合并；无 OCR 标记提示；安装 RapidOCR 时把文字 PDF 栅格化为纯图片 PDF 再 OCR，断言 `ocr_pages`、识别文本与题目 / 答案提取（未安装 OCR 时该用例自动跳过）。
 
+## 主观题 / 对照卡片（v0.7）
+
+### 数据模型与提取
+
+- `schema.py`：`OBJECTIVE_TYPES = (single, multiple, judge)`；`REFERENCE_TYPES = (subjective, translation, cloze, reference)`。对照卡片字段为 `category` / `reference_answer` / `answer_points`（不使用 `options` / `answer`）；`reference_answer == ""` 是合法的无答案卡片，`validate_bank` 与 `ReviewSession.check_question` 都不会因此报错。
+- `patterns.py`：`detect_reference_header()` 把小节标题映射为 `(kind, category)`（简答 / 论述 / 材料分析 / 名词解释等归入 `subjective`，翻译题 → `translation`，填空题 / 完形填空 → `cloze`，计算 / 证明 / 案例 / 默写 / 改错 / 阅读 / 写作等归入 `reference`，同时保留原文小节名到 `category`）；`detect_skip_header()` 让客观题状态机遇到这些标题时停止吞入客观题。
+- `reference_extract.py`：对 IR 做第二遍扫描（与客观题状态机互不影响）：
+  - 逐块跟踪章节与对照小节；遇到题号行开启一张卡片，未出现 `答案要点：` 等标记前的内容归入题干，标记后的内容（含后续段落）归入参考答案；
+  - 看到 `参考答案：` 等全局答案标题后设置 `answer_context`：后续对照小节若没有逐题答案标记（题目后直接跟答案段落），题干后的第一行即视为答案；例子：`1. 马克思主义中国化` + 解释段落；
+  - 材料分析题小节开头的公共材料段落会复制到该小节每道小题的题干；
+  - `join_wrapped_lines()` 按句末标点 / 枚举标记识别自然段边界，其余软换行用 `smart_join` 合并（修复 Word 段落内折行导致关键词按断行拆散的问题）；
+  - 配对：带答案卡片先按 `(chapter_index, kind, normalized_stem)` 去重并保留更完整的答案；无答案题干副本先按章节 + 题型 + 规范化题干配对，再按同章节 + 同题型 + 同题号唯一候选配对，仍未匹配的保留为无答案卡片；最终按章节与原出现顺序排序。
+- `reference.py`：
+  - `split_answer_points()` 只在明确枚举（`（1）` / `①` / `第一，` / `一是` / `首先` 等）、段落或分号子句时拆分；开头以冒号结尾的引导段并入第一个枚举要点；不明确时保持单要点；所有要点均可在审校中编辑；
+  - `extract_keywords()` 先抓取书名号 / 引号 / 术语与数量短语，再用离线 `jieba.analyse.extract_tags()`（仅名词类词性）排序、过滤停用词、去重 / 包含归并；jieba 不可用时退化为规则切分；
+  - `coverage_for_points()` 只做规范化（NFKC + 小写 + 仅保留字母 / 数字 / 汉字）后的字面子串匹配；关键词中的 `|` 拆分等价写法，长度 < 2 的别名忽略；不调用任何模型、不做语义推断，也不产生分数或对错结论。
+
+### 牌组与间隔复习
+
+- `cards.py::SubjectiveDeck` 与客观题历史共用 `history.db`：
+  - `reference_cards`：`qkey` 主键，保存 `needs_work`、`stage`、`due_at`、`last_rating`、`last_reviewed_at`、`review_count` 以及最近一次题干 / 章节 / 分类 / 参考答案 / 要点快照（用于题库被删除后“待巩固”卡片仍可复习）；
+  - `reference_reviews`：每次自评一行（rating、mode、reviewed_at、stage_after、due_after），供追溯与测试。
+- 调度（`rate_progress()` 纯函数）：`unknown`（不会）/ `fuzzy`（模糊）→ `needs_work=True`、`stage=0`、`due_at=None`；`mastered`（掌握）→ `needs_work=False`、`stage=min(stage+1, len(intervals))`、`due_at=now + intervals[stage-1]`，默认 `[1,3,7,15,30]` 天，打满后按最后一个间隔循环。设置页可修改间隔序列，`subjective_cram=True` 时忽略到期日（“今日到期”视图返回全部卡片）。
+- `build_deck()` 合并当前加载题库中的对照卡片与进度记录；题库被删除但仍有进度快照的卡片作为孤立卡片保留（`include_orphans`），可按题库 / 题型 / 视图（全部、待巩固、今日到期、新卡、已掌握）过滤。`deck_stats()` 统计各状态数量。
+
+### 界面与导出
+
+- `gui/subjective_pages.py`（`SubjectivePagesMixin`，混入 `StudyPagesMixin`）：侧边栏「主观题」页；纯函数筛选 / 刷新 / 模式启动 / 导出；双击卡片从该卡开始 B 回忆自评；导出菜单显式提供 Markdown（`.md`）/ 可打印 HTML（`.html`）/ 纯文本（`.txt`），导出当前列表（含筛选）。
+- `gui/subjective_window.py`（`SubjectiveCardWindow`）：
+  - **A 浏览**：题目 + 完整参考答案 + 要点 / 关键词同屏，`←/→` 翻卡、空格切换关键词提示，不调用 `deck.rate()`（测试断言进度表为空）；
+  - **B 回忆**：先看题，可选纸笔或键盘输入；揭晓时完整参考答案始终显示；键盘输入会计算每个要点的关键词标签（`✓ 已提及` / `○ 未提及`），纸笔模式只显示关键词标签；关键词提示复选框独立于输入方式，可随时隐藏 / 重新显示；
+  - **C 待巩固**：同一界面只加载 `needs_work` 卡片；
+  - 自评 `不会 / 模糊 / 掌握`（或 `1/2/3`）写入 SQLite 并自动进入下一张；本次会话内已评卡片不重复记录；最后一张评完显示本组统计。无答案卡片显示提示但仍可自评；
+  - 快捷键事件在顶层窗口处理；焦点在输入框内时普通空格 / 回车 / 数字照常输入，仅 `Ctrl+Enter` 揭晓答案。
+- `gui/app.py` 审校编辑器：`type` 单选扩展到 7 种，支持客观题 ↔ 对照卡片互相转换；对照卡片编辑区可编辑分类标签、参考答案、要点正文、关键词（`；` 分隔，`|` 表示同义写法），支持添加 / 删除要点、“重新提取要点/关键词”；无答案时只显示信息提示、不阻塞保存；左侧统计新增“对照卡”计数，题型筛选 / 搜索覆盖对照卡片。
+- `review.session_from_bank_file()` + 主观题页“编辑题库…”：把本地题库 JSON 通过 `load_bank_file()` 重新构造成 `ReviewSession` 并在审校工作台打开，解决“保存后才想补充无答案卡片”的后续编辑问题；保存覆盖原 JSON 后题库列表自动刷新，卡片进度因 `qkey` 不依赖答案而保持不变。
+- `reference_export.py`：纯函数 `export_markdown` / `export_html` / `export_text`；HTML 自包含打印 CSS、对题干 / 答案 / 关键词全部做 HTML 转义、带“打印 / 另存为 PDF”按钮（`@media print` 隐藏）。
+- 客观题隔离：首页练习 / 组卷考试只从 `OBJECTIVE_TYPES` 抽题；错题本与历史仍然是客观题模型，对照卡片进度只写入 `reference_cards` / `reference_reviews`。
+
 ## 打包（v0.6）
 
 - `packaging/entry_gui.py` 为 PyInstaller 入口；`packaging/version_info.txt` 提供 Windows 版本资源；`scripts/build_windows.py` 执行构建并生成 zip：
   - `--onedir --windowed --name LazyQuiz --icon assets/app.ico --version-file ...`；
   - 通过 `--add-data` 把 `examples/`、`assets/`、`docs/`、`ai-pack/README.md`、`LICENSE`、`README.md` 放进 `_internal`（`storage.resource_dir()` 在冻结时指向 `sys._MEIPASS`）；同时把 README / LICENSE / `examples` / `docs` / `ai-pack` 复制到 exe 旁边，便于用户查看与放置 AI 增强包；
-  - 安装 `rapidocr_onnxruntime` 时使用 `--collect-all rapidocr_onnxruntime --collect-all onnxruntime`（含 ONNX 模型与配置 / DLL）并收集 `cv2`、`pyclipper`、`shapely`、`yaml` 等隐藏导入；`--no-ocr` 则显式排除这些模块。
+  - 安装 `rapidocr_onnxruntime` 时使用 `--collect-all rapidocr_onnxruntime --collect-all onnxruntime`（含 ONNX 模型与配置 / DLL）并收集 `cv2`、`pyclipper`、`shapely`、`yaml` 等隐藏导入；`--no-ocr` 则显式排除这些模块；
+  - v0.7 起使用 `--collect-data jieba` 把离线词典 `dict.txt` 打进包，保证打包环境也能离线提取关键词；`pyproject.toml` 把 `jieba>=0.42` 列为正式依赖。
 - 自检：`LazyQuiz.exe --diagnose-out report.json` 输出 `version / frozen / data_dir / example_path / ocr_available / bundled_llama_server / bundled_model / example_extract / ocr_test_lines`；`--smoke-test` 用于启动冒烟（打开文档时等待扫描结束后自动退出）。
 - `gui.main()` 对主循环异常写 `data_dir/crash.log` 并弹窗；`_on_close` 关闭自启动的 llama-server 与 SQLite 连接。
 - `.github/workflows/release.yml`：`workflow_dispatch` 或 `v*` 标签触发，在 windows-latest 上 `pip install -e ".[ocr,build]"` → 测试 → 构建 → 冒烟 → 上传 artifact，标签构建附加到 GitHub Release。

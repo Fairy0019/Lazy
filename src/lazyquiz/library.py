@@ -8,7 +8,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .diagnostics import Issue
-from .schema import SCHEMA_VERSION, question_key, validate_bank
+from .schema import (
+    OBJECTIVE_TYPES,
+    REFERENCE_TYPES,
+    SCHEMA_VERSION,
+    TYPE_LABELS,
+    question_key,
+    validate_bank,
+)
 from .storage import safe_filename
 
 
@@ -33,8 +40,16 @@ class LoadedBank:
     def question_count(self) -> int:
         return len(self.questions)
 
+    @property
+    def objective_count(self) -> int:
+        return sum(1 for q in self.questions if q.get("type") in OBJECTIVE_TYPES)
+
+    @property
+    def reference_count(self) -> int:
+        return sum(1 for q in self.questions if q.get("type") in REFERENCE_TYPES)
+
     def type_counts(self) -> dict[str, int]:
-        counts = {"single": 0, "multiple": 0, "judge": 0}
+        counts = {key: 0 for key in TYPE_LABELS}
         for question in self.questions:
             qtype = question.get("type")
             if qtype in counts:
@@ -45,9 +60,36 @@ class LoadedBank:
 def _clean_question(question: dict, number: int) -> dict:
     """Keep only schema fields and make sure ``no`` is present."""
 
-    item: dict = {
+    qtype = question["type"]
+    if qtype in REFERENCE_TYPES:
+        points = []
+        for point in question.get("answer_points") or []:
+            if isinstance(point, dict):
+                points.append(
+                    {
+                        "text": str(point.get("text", "")),
+                        "keywords": [str(k) for k in point.get("keywords", []) if str(k).strip()],
+                    }
+                )
+        item: dict = {
+            "no": question.get("no", number),
+            "type": qtype,
+            "stem": question["stem"],
+            "analysis": str(question.get("analysis", "") or ""),
+            "chapter": str(question.get("chapter", "") or ""),
+            "category": str(question.get("category", "") or ""),
+            "reference_answer": str(question.get("reference_answer", "") or ""),
+            "answer_points": points,
+        }
+        if question.get("tags"):
+            item["tags"] = [str(tag) for tag in question["tags"]]
+        if question.get("difficulty") is not None:
+            item["difficulty"] = question["difficulty"]
+        return item
+
+    item = {
         "no": question.get("no", number),
-        "type": question["type"],
+        "type": qtype,
         "stem": question["stem"],
         "options": [
             {"key": option["key"], "text": option["text"]}

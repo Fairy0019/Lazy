@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import tkinter as tk
 from pathlib import Path
 from unittest import mock
 
@@ -23,6 +24,15 @@ pytestmark = pytest.mark.skipif(
     os.environ.get("LAZY_TEST_GUI") != "1",
     reason="needs an interactive desktop session and LAZY_TEST_GUI=1",
 )
+
+
+def _label_texts(widget) -> list[str]:
+    texts: list[str] = []
+    for child in widget.winfo_children():
+        if isinstance(child, tk.Label):
+            texts.append(str(child.cget("text")))
+        texts.extend(_label_texts(child))
+    return texts
 
 
 def _make_docx(path: Path) -> Path:
@@ -129,9 +139,198 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         app.show_page("history")
         app.update()
         assert len(app._attempts) == 1
+
+        # ---- v0.7 subjective cards: page, A/B/C windows, deck, export ----
+        from lazyquiz.schema import Bank, Question
+
+        subj_bank = Bank(
+            name="主观题库",
+            questions=[
+                Question(
+                    1,
+                    "subjective",
+                    "马克思主义中国化时代化的内涵是什么？",
+                    chapter="导论",
+                    category="简答题",
+                    reference_answer="第一，坚持马克思主义立场。\n第二，总结实践经验。",
+                    answer_points=[
+                        {"text": "坚持马克思主义立场", "keywords": ["马克思主义", "立场"]},
+                        {"text": "总结实践经验", "keywords": ["实践经验", "两个结合|同中国具体实际相结合"]},
+                    ],
+                ),
+                Question(2, "subjective", "无答案卡片示例", chapter="导论", category="简答题"),
+            ],
+        )
+        subj_path = app.library.banks_dir / "subjective.json"
+        subj_path.write_text(
+            json.dumps(subj_bank.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        app.show_page("subjective")
+        app.update()
+        assert len(app._subjective_items) == 2
+        assert app.subjective_stats_label.cget("text").startswith("共 2 张 · 待巩固 0 · 今日到期 0 · 新卡 2")
+        tree_values = [
+            app.subjective_tree.item(iid, "values")[0] for iid in app.subjective_tree.get_children()
+        ]
+        assert tree_values == ["新卡", "新卡"]
+
+        # A browse: answer visible immediately, closing writes no progress.
+        app._on_start_subjective_mode("browse")
+        app.update()
+        window = app._subjective_window
+        assert window is not None and window.mode == "browse"
+        assert window.revealed is True
+        assert window.answer_scroll.winfo_manager() == "grid"
+        assert any(text.startswith("· 马克思主义") for text in _label_texts(window.answer_body))
+        # Hiding hints re-renders browse mode too (reference answer stays).
+        window._toggle_hints()
+        app.update()
+        assert window.revealed is True and window.hints_var.get() is False
+        assert not any(text.startswith("· ") for text in _label_texts(window.answer_body))
+        window._toggle_hints()
+        app.update()
+        assert any(text.startswith("· 马克思主义") for text in _label_texts(window.answer_body))
+        window._next()
+        app.update()
+        assert window.index == 1 and "无答案卡片" in window.answer_body.winfo_children()[1].cget("text")
+        window.destroy()
+        app.update()
+        assert app.subjective_deck.all_progress() == {}
+
+        # B recall: keyboard input, reveal, literal keyword chips, ratings.
+        app._on_start_subjective_mode("recall")
+        app.update()
+        window = app._subjective_window
+        assert window is not None and window.mode == "recall"
+        assert window.revealed is False
+        assert window.answer_scroll.winfo_manager() == ""
+        window.input_var.set("keyboard")
+        window._on_input_mode_changed()
+        app.update()
+        window.answer_input.insert("1.0", "我们要坚持同中国具体实际相结合，并坚持马克思主义。")
+        window._reveal()
+        app.update()
+        assert window.revealed is True
+        assert window.answer_scroll.winfo_manager() == "grid"
+        coverage = window._coverage
+        assert coverage is not None
+        assert coverage[0]["hits"] == [
+            {"term": "马克思主义", "hit": True},
+            {"term": "立场", "hit": False},
+        ]
+        assert coverage[1]["hits"][1] == {"term": "两个结合|同中国具体实际相结合", "hit": True}
+        assert window.rating_frame.winfo_manager() == "pack"
+        # Hints can be hidden independently from the chosen input method.
+        window.hints_var.set(False)
+        window._on_hints_changed()
+        app.update()
+        assert window.revealed is True and window.input_var.get() == "keyboard"
+        window.hints_var.set(True)
+        window._on_hints_changed()
+        app.update()
+        window._rate("unknown")
+        app.update()
+        first_key = window.questions[0]["qkey"]
+        progress = app.subjective_deck.all_progress()
+        assert progress[first_key]["last_rating"] == "unknown"
+        assert bool(progress[first_key]["needs_work"]) is True
+        assert window.index == 1 and window.revealed is False
+        # Second card is a no-answer card: reveal shows the advisory, still rateable.
+        window._reveal()
+        app.update()
+        body_texts = [
+            child.cget("text")
+            for child in window.answer_body.winfo_children()
+            if isinstance(child, tk.Label)
+        ]
+        assert any("无答案卡片" in text for text in body_texts)
+        window._rate("mastered")
+        app.update()
+        assert window._all_done()
+        progress = app.subjective_deck.all_progress()
+        second_key = window.questions[1]["qkey"]
+        assert bool(progress[second_key]["needs_work"]) is False
+        assert progress[second_key]["due_at"]
+        window.destroy()
+        app.update()
+
+        # C deck contains only the "不会/模糊" card.
+        app._refresh_subjective_deck()
+        app.update()
+        app._on_start_subjective_mode("review")
+        app.update()
+        window = app._subjective_window
+        assert window is not None and window.mode == "review" and len(window.questions) == 1
+        assert window.questions[0]["qkey"] == first_key
+        window.destroy()
+        app.update()
+
+        # Settings fields round-trip intervals and cram mode.
+        app.show_page("settings")
+        app.update()
+        app.subjective_intervals_var.set("2, 5, 9")
+        app.subjective_cram_var.set(True)
+        collected = app._collect_settings_from_ui()
+        assert collected.subjective_intervals == [2, 5, 9]
+        assert collected.subjective_cram is True
+
+        # Export current list via the real handler (save dialog mocked).
+        app.show_page("subjective")
+        app.update()
+        app._set_subjective_scope("all")
+        app.update()
+        html_out = tmp_path / "cards.html"
+        with (
+            mock.patch(
+                "lazyquiz.gui.subjective_pages.filedialog.asksaveasfilename",
+                return_value=str(html_out),
+            ),
+            mock.patch("lazyquiz.gui.subjective_pages.messagebox.showinfo") as export_info,
+        ):
+            app._on_export_subjective("html")
+        assert html_out.exists() and export_info.called
+        html_text = html_out.read_text(encoding="utf-8")
+        assert "马克思主义中国化时代化的内涵是什么？" in html_text
+        assert "无答案卡片示例" in html_text
+
+        # Later filling a saved no-answer card: open the library bank in the
+        # review workbench, edit the reference answer, save back to the bank.
+        app.subjective_bank_var.set("主观题库")
+        app._on_subjective_filter_changed()
+        app.update()
+        # The earlier type-switch left the original review draft dirty.
+        with mock.patch("lazyquiz.gui.app.messagebox.askyesno", return_value=True):
+            app._on_edit_subjective_bank()
+        app.update()
+        assert app.current_page == "review"
+        assert app.session is not None and len(app.session.questions) == 2
+        assert app.session.questions[0].type == "subjective"
+        assert "坚持马克思主义立场" in app.reference_text.get("1.0", "end-1c")
+        app._select_question(1)
+        app.update()
+        assert "无答案卡片" in app.reference_hint_label.cget("text")
+        app.reference_text.insert("1.0", "补充后的参考答案。")
+        app.update()
+        assert app.session.questions[1].reference_answer == "补充后的参考答案。"
+        with (
+            mock.patch(
+                "lazyquiz.gui.app.filedialog.asksaveasfilename", return_value=str(subj_path)
+            ),
+            mock.patch("lazyquiz.gui.app.messagebox.showinfo") as save_info,
+            mock.patch("lazyquiz.gui.app.messagebox.askyesno", return_value=True),
+        ):
+            app._on_save()
+        assert save_info.called
+        saved_bank = json.loads(subj_path.read_text(encoding="utf-8"))
+        assert saved_bank["questions"][1]["reference_answer"] == "补充后的参考答案。"
+        assert "options" not in saved_bank["questions"][1]
     finally:
         try:
             app.history.close()
+        except Exception:
+            pass
+        try:
+            app.subjective_deck.close()
         except Exception:
             pass
         try:

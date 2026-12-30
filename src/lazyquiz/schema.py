@@ -10,11 +10,25 @@ from typing import Any
 from .diagnostics import Issue
 
 SCHEMA_VERSION = "1.0"
-GENERATOR = "lazyquiz 0.6.1"
-TYPES = ("single", "multiple", "judge")
-TYPE_LABELS = {"single": "单选", "multiple": "多选", "judge": "判断"}
+GENERATOR = "lazyquiz 0.7.0"
+OBJECTIVE_TYPES = ("single", "multiple", "judge")
+# Reference-answer cards: no automatic grading; show / recall / self-assess.
+# "reference" is the generic catch-all for future direct-compare types
+# (calculation, proof, dictation, ...), labelled through ``category``.
+REFERENCE_TYPES = ("subjective", "translation", "cloze", "reference")
+TYPES = OBJECTIVE_TYPES + REFERENCE_TYPES
+TYPE_LABELS = {
+    "single": "单选",
+    "multiple": "多选",
+    "judge": "判断",
+    "subjective": "主观题",
+    "translation": "翻译",
+    "cloze": "填空",
+    "reference": "对照题",
+}
 OPTION_KEYS = "ABCDEFGH"
 _KEY_RE = re.compile(r"^[A-H]$")
+_WHITESPACE_RE = re.compile(r"\s+")
 
 
 @dataclass(slots=True)
@@ -37,17 +51,43 @@ class Question:
     chapter: str = ""
     tags: list[str] = field(default_factory=list)
     difficulty: int | None = None
+    # Reference-answer card fields (used when type is in REFERENCE_TYPES).
+    category: str = ""
+    reference_answer: str = ""
+    answer_points: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        data: dict[str, Any] = {
-            "no": self.no,
-            "type": self.type,
-            "stem": self.stem,
-            "options": [option.to_dict() for option in self.options],
-            "answer": list(self.answer),
-            "analysis": self.analysis,
-            "chapter": self.chapter,
-        }
+        if self.type in REFERENCE_TYPES:
+            points = []
+            for point in self.answer_points or []:
+                if isinstance(point, dict):
+                    points.append(
+                        {
+                            "text": str(point.get("text", "")),
+                            "keywords": [str(k) for k in point.get("keywords", []) if str(k).strip()],
+                        }
+                    )
+            data: dict[str, Any] = {
+                "no": self.no,
+                "type": self.type,
+                "stem": self.stem,
+                "analysis": self.analysis,
+                "chapter": self.chapter,
+            }
+            if self.category:
+                data["category"] = self.category
+            data["reference_answer"] = self.reference_answer
+            data["answer_points"] = points
+        else:
+            data = {
+                "no": self.no,
+                "type": self.type,
+                "stem": self.stem,
+                "options": [option.to_dict() for option in self.options],
+                "answer": list(self.answer),
+                "analysis": self.analysis,
+                "chapter": self.chapter,
+            }
         if self.tags:
             data["tags"] = list(self.tags)
         if self.difficulty is not None:
@@ -79,17 +119,29 @@ class Bank:
 
 
 def question_key(question: Question | dict[str, Any]) -> str:
-    """Stable identity used later for wrong-answer books and history."""
+    """Stable identity used for history, wrong books and subjective cards.
+
+    Objective questions keep ``type + stem + answer`` identity.  Reference
+    cards use the normalized chapter + stem only, so editing the reference
+    answer or points never resets a learner's card progress.
+    """
 
     if isinstance(question, dict):
         qtype = str(question.get("type", ""))
         stem = str(question.get("stem", ""))
+        chapter = str(question.get("chapter", "") or "")
         answer = ",".join(str(item) for item in question.get("answer", []))
     else:
         qtype = question.type
         stem = question.stem
+        chapter = question.chapter
         answer = ",".join(question.answer)
-    payload = f"{qtype}\n{stem}\n{answer}".encode()
+    if qtype in REFERENCE_TYPES:
+        normalized = _WHITESPACE_RE.sub("", stem)
+        normalized_chapter = _WHITESPACE_RE.sub("", chapter)
+        payload = f"reference\n{normalized_chapter}\n{normalized}".encode()
+    else:
+        payload = f"{qtype}\n{stem}\n{answer}".encode()
     return hashlib.sha1(payload).hexdigest()[:20]
 
 
@@ -141,11 +193,74 @@ def validate_bank(
 
         qtype = item.get("type")
         if qtype not in TYPES:
-            error("question.type", f"第 {index} 题题型无效：{qtype!r}（只支持 single / multiple / judge）", index)
+            error(
+                "question.type",
+                f"第 {index} 题题型无效：{qtype!r}（支持 single / multiple / judge / subjective / translation / cloze / reference）",
+                index,
+            )
 
         stem = item.get("stem")
         if not isinstance(stem, str) or not stem.strip():
             error("question.stem", f"第 {index} 题题干为空", index)
+
+        # Shared optional fields (validated for every question type).
+        for field_name in ("analysis", "chapter"):
+            value = item.get(field_name, "")
+            if value is not None and not isinstance(value, str):
+                error("question.text_type", f"第 {index} 题 {field_name} 必须是字符串", index)
+        tags = item.get("tags")
+        if tags is not None and not (
+            isinstance(tags, list) and all(isinstance(tag, str) for tag in tags)
+        ):
+            error("question.tags_type", f"第 {index} 题 tags 必须是字符串数组", index)
+        difficulty = item.get("difficulty")
+        if difficulty is not None and (
+            isinstance(difficulty, bool) or not isinstance(difficulty, int) or not 1 <= difficulty <= 5
+        ):
+            error("question.difficulty", f"第 {index} 题 difficulty 必须是 1-5 的整数", index)
+
+        if qtype in REFERENCE_TYPES:
+            # Reference-answer cards never use options / letter answers.
+            category = item.get("category", "")
+            if category is not None and not isinstance(category, str):
+                error("question.category_type", f"第 {index} 题 category 必须是字符串", index)
+            reference_answer = item.get("reference_answer", "")
+            if reference_answer is not None and not isinstance(reference_answer, str):
+                error(
+                    "question.reference_answer_type",
+                    f"第 {index} 题 reference_answer 必须是字符串（可为空）",
+                    index,
+                )
+            points = item.get("answer_points", [])
+            if points is not None and not isinstance(points, list):
+                error("question.answer_points_type", f"第 {index} 题 answer_points 必须是数组", index)
+                points = []
+            for point_index, point in enumerate(points or [], start=1):
+                if not isinstance(point, dict):
+                    error(
+                        "question.answer_point_type",
+                        f"第 {index} 题第 {point_index} 个要点不是对象",
+                        index,
+                    )
+                    continue
+                text = point.get("text")
+                if not isinstance(text, str) or not text.strip():
+                    error(
+                        "question.answer_point_text",
+                        f"第 {index} 题第 {point_index} 个要点内容为空",
+                        index,
+                    )
+                keywords = point.get("keywords", [])
+                if keywords is not None and not (
+                    isinstance(keywords, list)
+                    and all(isinstance(keyword, str) and keyword.strip() for keyword in keywords)
+                ):
+                    error(
+                        "question.answer_point_keywords",
+                        f"第 {index} 题第 {point_index} 个要点的 keywords 必须是非空字符串数组",
+                        index,
+                    )
+            continue
 
         options = item.get("options")
         option_keys: list[str] = []
@@ -207,20 +322,5 @@ def validate_bank(
                         f"第 {index} 题答案 {', '.join(outside)} 不在选项中",
                         index,
                     )
-
-        for field_name in ("analysis", "chapter"):
-            value = item.get(field_name, "")
-            if value is not None and not isinstance(value, str):
-                error("question.text_type", f"第 {index} 题 {field_name} 必须是字符串", index)
-        tags = item.get("tags")
-        if tags is not None and not (
-            isinstance(tags, list) and all(isinstance(tag, str) for tag in tags)
-        ):
-            error("question.tags_type", f"第 {index} 题 tags 必须是字符串数组", index)
-        difficulty = item.get("difficulty")
-        if difficulty is not None and (
-            isinstance(difficulty, bool) or not isinstance(difficulty, int) or not 1 <= difficulty <= 5
-        ):
-            error("question.difficulty", f"第 {index} 题 difficulty 必须是 1-5 的整数", index)
 
     return issues

@@ -56,7 +56,15 @@ def test_scan_loads_valid_and_reports_invalid(tmp_path: Path):
     assert [bank.name for bank in banks] == ["A 题库", "B 题库"]
     assert banks[0].subject == "另一科"
     assert banks[0].question_count == 2
-    assert banks[0].type_counts() == {"single": 1, "multiple": 0, "judge": 1}
+    assert banks[0].type_counts() == {
+        "single": 1,
+        "multiple": 0,
+        "judge": 1,
+        "subjective": 0,
+        "translation": 0,
+        "cloze": 0,
+        "reference": 0,
+    }
     assert {path.name for path, _ in invalid} == {"broken.json", "invalid.json"}
 
 

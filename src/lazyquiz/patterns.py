@@ -62,38 +62,99 @@ _MULTIPLE_NAMES = {
     "不定项选择题",
 }
 _JUDGE_NAMES = {"判断题", "判断", "是非题", "是非", "对错题", "对错"}
-_SKIP_KEYWORDS = (
-    "主观题",
-    "简答题",
-    "论述题",
-    "材料分析题",
-    "材料题",
-    "辨析题",
-    "名词解释",
-    "问答题",
-    "填空题",
-    "分析题",
-    "计算题",
-    "证明题",
-    "案例题",
-    "非选择题",
-)
+_REFERENCE_KIND_ALIASES: dict[str, str] = {
+    # Subjective / short-answer family
+    "主观题": "subjective",
+    "简答题": "subjective",
+    "简答": "subjective",
+    "论述题": "subjective",
+    "论述": "subjective",
+    "材料分析题": "subjective",
+    "材料分析": "subjective",
+    "材料题": "subjective",
+    "名词解释": "subjective",
+    "名词解释题": "subjective",
+    "辨析题": "subjective",
+    "辨析": "subjective",
+    "问答题": "subjective",
+    "问答": "subjective",
+    "分析题": "subjective",
+    "非选择题": "subjective",
+    # Translation family (direct comparison)
+    "翻译题": "translation",
+    "翻译": "translation",
+    "英译汉": "translation",
+    "汉译英": "translation",
+    "句子翻译": "translation",
+    "段落翻译": "translation",
+    # Cloze family (direct comparison)
+    "填空题": "cloze",
+    "填空": "cloze",
+    "完形填空": "cloze",
+    # Generic direct-compare family for future / science-like types
+    "计算题": "reference",
+    "计算": "reference",
+    "证明题": "reference",
+    "证明": "reference",
+    "案例题": "reference",
+    "案例": "reference",
+    "默写题": "reference",
+    "默写": "reference",
+    "改错题": "reference",
+    "改错": "reference",
+    "阅读题": "reference",
+    "阅读理解": "reference",
+    "写作": "reference",
+    "作文": "reference",
+    "对照题": "reference",
+    "参考题": "reference",
+    "其他题": "reference",
+}
+# Kept for prefix matching of composite labels such as "简答与论述".
+_SKIP_KEYWORDS = tuple(_REFERENCE_KIND_ALIASES) + ("其他",)
+
+
+def _header_core(line: str) -> str:
+    s = normalize_line(line)
+    if not s or len(s) > 30:
+        return ""
+    core = _TYPE_PREFIX_RE.sub("", s, count=1)
+    core = re.split(r"[（(:：]", core, maxsplit=1)[0].strip()
+    return core.rstrip("、.．。 ")
+
+
+def detect_reference_header(line: str) -> tuple[str, str] | None:
+    """Recognise section headers for reference-answer cards.
+
+    Returns ``(kind, category_label)`` where kind is one of ``subjective`` /
+    ``translation`` / ``cloze`` / ``reference``.  Objective headers such as
+    "一、单选题" return ``None``.
+    """
+
+    if detect_type_header(line) is not None:
+        return None
+    core = _header_core(line)
+    if not core or len(core) > 10:
+        return None
+    if core in _REFERENCE_KIND_ALIASES:
+        return _REFERENCE_KIND_ALIASES[core], core
+    if core.endswith("题") and core[:-1] in _REFERENCE_KIND_ALIASES:
+        base = core[:-1]
+        return _REFERENCE_KIND_ALIASES[base] or _REFERENCE_KIND_ALIASES[core], core
+    return None
 
 
 def detect_skip_header(line: str) -> bool:
-    """True for subjective / non-objective section headers ("二、主观题").
+    """True for reference-answer section headers ("二、主观题", "三、翻译题" ...).
 
     Objective question extraction stops at these headers until the next
-    chapter, type header or answer header.  Their content is intentionally not
-    extracted.
+    chapter, type header or answer header; a separate reference-card extractor
+    picks up their content.
     """
 
-    s = normalize_line(line)
-    if not s or len(s) > 30:
-        return False
-    core = _TYPE_PREFIX_RE.sub("", s, count=1)
-    core = re.split(r"[（(:：]", core, maxsplit=1)[0].strip()
-    core = core.rstrip("、.．。 ")
+    if detect_reference_header(line) is not None:
+        return True
+    core = _header_core(line)
     if not core or len(core) > 10:
         return False
     return any(core.startswith(keyword) for keyword in _SKIP_KEYWORDS)

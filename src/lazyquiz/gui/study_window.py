@@ -5,7 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..schema import TYPE_LABELS
+from ..schema import REFERENCE_TYPES, TYPE_LABELS
 from ..study import (
     AUTO_ADVANCE_MODES,
     MODE_LABELS,
@@ -324,15 +324,26 @@ class BankPreviewWindow(tk.Toplevel):
 
         for index, question in enumerate(bank.questions):
             qtype = question.get("type", "")
+            if qtype in REFERENCE_TYPES:
+                category = str(question.get("category") or "").strip()
+                type_text = category or TYPE_LABELS.get(qtype, qtype)
+                answer_text = (
+                    "有参考答案"
+                    if str(question.get("reference_answer") or "").strip()
+                    else "无答案卡片"
+                )
+            else:
+                type_text = TYPE_LABELS.get(qtype, qtype)
+                answer_text = display_answer(qtype, question.get("answer", []))
             self.tree.insert(
                 "",
                 "end",
                 iid=str(index),
                 values=(
                     str(question.get("no", index + 1)),
-                    TYPE_LABELS.get(qtype, qtype),
+                    type_text,
                     " ".join(str(question.get("stem", "")).split())[:72],
-                    display_answer(qtype, question.get("answer", [])),
+                    answer_text,
                 ),
             )
         try:

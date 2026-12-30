@@ -48,7 +48,7 @@ from .patterns import (
     parse_option_line,
 )
 from .pipeline import ExtractionResult
-from .schema import TYPES, Bank, Question
+from .schema import OBJECTIVE_TYPES, Bank, Question
 from .textnorm import clean_text, normalize_line
 
 SYSTEM_PROMPT = """你是一个严谨的题库录入助手。用户会给你一段中文题库文本（可能只是全文的一部分），请只提取其中的【单选题、多选题、判断题】，不要提取填空题、简答题、论述题、材料分析题等主观题。
@@ -382,7 +382,9 @@ def _raw_question_from_ai(item: Any, fallback_no: int) -> RawQuestion | None:
         "判断": "judge",
         "判断题": "judge",
     }
-    section_type = type_aliases.get(raw_type, raw_type if raw_type in TYPES else None)
+    section_type = type_aliases.get(
+        raw_type, raw_type if raw_type in OBJECTIVE_TYPES else None
+    )
 
     raw_answer = item.get("answer")
     tokens: list[str] | None = None

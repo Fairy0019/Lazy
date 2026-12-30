@@ -20,19 +20,45 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 from .. import __version__
+from ..cards import SubjectiveDeck
 from ..history import HistoryStore
 from ..library import BankLibrary
 from ..pipeline import ExtractionResult, extract_file
 from ..review import ReviewSession, SaveValidationError
-from ..schema import TYPE_LABELS, Option
+from ..schema import (
+    OBJECTIVE_TYPES,
+    REFERENCE_TYPES,
+    TYPE_LABELS,
+    TYPES,
+    Option,
+)
 from ..settings import AppSettings
 from ..storage import example_path, resolve_data_dir, safe_filename
 from . import theme as T
 from .study_pages import StudyPagesMixin
+from .study_window import ScrollArea
 from .theme import apply_icon
 
-TYPE_FILTERS = {"全部题型": None, "单选": "single", "多选": "multiple", "判断": "judge"}
-TYPE_KEYS = ("single", "multiple", "judge")
+TYPE_FILTERS = {
+    "全部题型": None,
+    "单选": "single",
+    "多选": "multiple",
+    "判断": "judge",
+    "主观题": "subjective",
+    "翻译": "translation",
+    "填空": "cloze",
+    "对照题": "reference",
+}
+TYPE_KEYS = TYPES
+RADIO_TYPE_LABELS = {
+    "single": "单选",
+    "multiple": "多选",
+    "judge": "判断",
+    "subjective": "主观",
+    "translation": "翻译",
+    "cloze": "填空",
+    "reference": "对照",
+}
 
 
 def _enable_dpi_awareness() -> None:
@@ -89,6 +115,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.data_dir = resolve_data_dir(data_dir)
         self.library = BankLibrary(self.data_dir / "banks")
         self.history = HistoryStore(self.data_dir / "history.db")
+        self.subjective_deck = SubjectiveDeck(self.data_dir / "history.db")
         self.settings = AppSettings.load(self.data_dir / "settings.json")
         T.apply_theme(self.settings.theme_mode)
         self.banks: list = []
@@ -96,6 +123,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.home_selected_bank_file: str | None = None
         self._exam_preselect_file: str | None = None
         self._study_window = None
+        self._subjective_window = None
         self._result_window = None
         self._llama_process = None
         self._scan_cancel_event: threading.Event | None = None
@@ -377,6 +405,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         builders = {
             "home": self._build_home_page,
+            "subjective": self._build_subjective_page,
             "exam": self._build_exam_page,
             "banks": self._build_banks_page,
             "wrong": self._build_wrong_page,
@@ -495,10 +524,17 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         stats_row.pack(fill="x", pady=(self._px(8), 0))
         self.stat_labels: dict[str, tk.Label] = {}
         for col, (key, caption) in enumerate(
-            (("total", "总题数"), ("single", "单选"), ("multiple", "多选"), ("judge", "判断"), ("flagged", "待处理"))
+            (
+                ("total", "总题数"),
+                ("single", "单选"),
+                ("multiple", "多选"),
+                ("judge", "判断"),
+                ("reference", "对照卡"),
+                ("flagged", "待处理"),
+            )
         ):
             cell = tk.Frame(stats_row, bg=T.SURFACE)
-            cell.grid(row=0, column=col, sticky="w", padx=(0, self._px(12)))
+            cell.grid(row=0, column=col, sticky="w", padx=(0, self._px(10)))
             value = tk.Label(cell, text="–", bg=T.SURFACE, fg=T.TEXT, font=self._font(15, "bold"))
             value.pack(anchor="w")
             tk.Label(cell, text=caption, bg=T.SURFACE, fg=T.MUTED, font=self._font(8)).pack(anchor="w")
@@ -665,7 +701,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         steps.pack(pady=(self._px(26), self._px(6)))
         tk.Label(
             center,
-            text="扫描版 PDF 暂未支持 OCR；缺少答案的题目不会被自动猜测。",
+            text="支持客观题与主观题/对照卡片；缺少答案的客观题不会被自动猜测，主观题可作为无答案卡片保留。",
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -680,8 +716,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         frame = tk.Frame(self.editor_card, bg=T.SURFACE)
         frame.grid(row=0, column=0, sticky="nsew", padx=self._px(18), pady=self._px(14))
         frame.grid_columnconfigure(8, weight=1)
-        frame.grid_rowconfigure(4, weight=1)
-        frame.grid_rowconfigure(6, weight=2)
+        frame.grid_rowconfigure(4, weight=0)
+        frame.grid_rowconfigure(6, weight=1)
         self.editor_frame = frame
 
         # Row 0: position + status + navigation -------------------------
@@ -720,7 +756,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         for key in TYPE_KEYS:
             radio = tk.Radiobutton(
                 meta,
-                text=TYPE_LABELS[key],
+                text=RADIO_TYPE_LABELS.get(key, TYPE_LABELS.get(key, key)),
                 value=key,
                 variable=self.qtype_var,
                 command=self._on_type_changed,
@@ -733,10 +769,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 font=self._font(10),
                 cursor="hand2",
             )
-            radio.pack(side="left", padx=(self._px(6), 0))
+            radio.pack(side="left", padx=(self._px(4), 0))
             self.type_radios[key] = radio
         tk.Label(meta, text="章节", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
-            side="left", padx=(self._px(18), self._px(6))
+            side="left", padx=(self._px(10), self._px(4))
         )
         self.chapter_var = tk.StringVar(value="")
         self.chapter_var.trace_add("write", self._on_chapter_changed)
@@ -775,10 +811,11 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         # Row 5-7: options ----------------------------------------------
         opt_head = tk.Frame(frame, bg=T.SURFACE)
-        opt_head.grid(row=5, column=0, columnspan=10, sticky="ew", pady=(self._px(12), self._px(4)))
-        tk.Label(opt_head, text="选项与答案", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")).pack(
-            side="left"
+        opt_head.grid(row=5, column=0, columnspan=10, sticky="ew", pady=(self._px(10), self._px(4)))
+        self.options_title_label = tk.Label(
+            opt_head, text="选项与答案", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
         )
+        self.options_title_label.pack(side="left")
         self.options_hint = tk.Label(
             opt_head, text="", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
         )
@@ -789,7 +826,9 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.add_option_btn.pack(side="right")
 
         options_box = tk.Frame(frame, bg=T.SURFACE)
-        options_box.grid(row=6, column=0, columnspan=10, sticky="ew")
+        options_box.grid(row=6, column=0, columnspan=10, sticky="nsew")
+        options_box.grid_rowconfigure(0, weight=1)
+        options_box.grid_columnconfigure(0, weight=1)
         self.options_frame = options_box
 
         # Row 7: analysis -----------------------------------------------
@@ -944,8 +983,11 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             return
         stats = session.stats()
         self.file_label.configure(text=_short(session.source_name, 34))
+        complete_text = "✓ 全部无误"
+        if stats["issues"] == 0 and stats.get("no_answer_cards"):
+            complete_text = f"✓ 可保存 · 无答案卡片 {stats['no_answer_cards']} 张"
         self.doc_badge.configure(
-            text="✓ 全部无误" if stats["issues"] == 0 else f"待处理 {stats['issues']} 条",
+            text=complete_text if stats["issues"] == 0 else f"待处理 {stats['issues']} 条",
             bg=T.SUCCESS_SOFT if stats["issues"] == 0 else T.WARNING_SOFT,
             fg=T.SUCCESS if stats["issues"] == 0 else T.WARNING,
         )
@@ -954,6 +996,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.stat_labels["single"].configure(text=str(stats["single"]))
         self.stat_labels["multiple"].configure(text=str(stats["multiple"]))
         self.stat_labels["judge"].configure(text=str(stats["judge"]))
+        self.stat_labels["reference"].configure(text=str(stats["reference_total"]))
         self.stat_labels["flagged"].configure(
             text=str(stats["flagged_questions"]),
             fg=T.WARNING if stats["flagged_questions"] else T.SUCCESS,
@@ -1015,7 +1058,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                     continue
                 if search:
                     haystack = " ".join(
-                        [question.stem, question.chapter, " ".join(o.text for o in question.options)]
+                        [
+                            question.stem,
+                            question.chapter,
+                            question.category,
+                            question.reference_answer,
+                            " ".join(o.text for o in question.options),
+                        ]
                     ).lower()
                     if search not in haystack:
                         continue
@@ -1185,10 +1234,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
     def _finish_scan_success(self, result: ExtractionResult) -> None:
         if not result.questions:
             lines = [f"· {issue.message}" for issue in result.issues[:5]]
-            detail = "\n".join(lines) if lines else "文档中没有找到符合格式的选择题。"
+            detail = "\n".join(lines) if lines else "文档中没有找到符合格式的题目。"
             messagebox.showwarning(
                 "没有识别到题目",
-                "没有从这份文档中识别到任何选择题。\n\n"
+                "没有从这份文档中识别到任何题目。\n\n"
                 f"{detail}\n\n"
                 "请检查文档是否为支持的 .docx / .doc / PDF（文字层），或把这份文档反馈给开发者。",
                 parent=self,
@@ -1316,8 +1365,15 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         for child in self.options_frame.winfo_children():
             child.destroy()
         self._answer_vars = {}
+        self._point_text_widgets: list[tk.Text] = []
+        self._keyword_vars: list[tk.StringVar] = []
         self.options_frame.grid_columnconfigure(0, weight=1)
 
+        if question.type in REFERENCE_TYPES:
+            self._build_reference_editor(question)
+            return
+
+        self.options_title_label.configure(text="选项与答案")
         if question.type == "judge":
             self.add_option_btn.pack_forget()
             self.options_hint.configure(text="判断题：选择“对”或“错”")
@@ -1409,6 +1465,308 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             delete_btn.pack(side="right", padx=(self._px(6), 0))
             if len(question.options) <= 2:
                 delete_btn.configure(state="disabled")
+
+    def _build_reference_editor(self, question) -> None:
+        """Editor for subjective / translation / cloze / reference cards."""
+
+        self.add_option_btn.pack_forget()
+        self.options_title_label.configure(text="参考答案与要点")
+        self.options_hint.configure(text="参考答案可留空（无答案卡片）")
+
+        editor = ScrollArea(self.options_frame, bg=T.SURFACE)
+        editor.pack(fill="both", expand=True)
+        inner = editor.inner
+        inner.grid_columnconfigure(0, weight=1)
+        self._reference_scroll = editor
+
+        # Category label -------------------------------------------------
+        category_row = tk.Frame(inner, bg=T.SURFACE)
+        category_row.grid(row=0, column=0, sticky="ew", pady=(0, self._px(6)))
+        tk.Label(
+            category_row, text="分类标签", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), width=9, anchor="w"
+        ).pack(side="left")
+        self.category_var = tk.StringVar(value=question.category)
+        self.category_var.trace_add("write", self._on_reference_category_changed)
+        ttk.Entry(category_row, textvariable=self.category_var, font=self._font(10)).pack(
+            side="left", fill="x", expand=True
+        )
+        tk.Label(
+            category_row,
+            text="如：简答题 / 论述题 / 名词解释",
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(8),
+        ).pack(side="left", padx=(self._px(8), 0))
+
+        # Reference answer ----------------------------------------------
+        answer_head = tk.Frame(inner, bg=T.SURFACE)
+        answer_head.grid(row=1, column=0, sticky="ew", pady=(self._px(4), self._px(3)))
+        tk.Label(
+            answer_head, text="参考答案", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
+        ).pack(side="left")
+        self.reference_hint_label = tk.Label(
+            answer_head, text="", bg=T.SURFACE, fg=T.MUTED, font=self._font(8), anchor="w", justify="left"
+        )
+        self.reference_hint_label.pack(side="left", padx=(self._px(8), 0))
+        answer_box = tk.Frame(inner, bg=T.SURFACE)
+        answer_box.grid(row=2, column=0, sticky="ew")
+        answer_box.grid_columnconfigure(0, weight=1)
+        self.reference_text = tk.Text(
+            answer_box,
+            height=4,
+            wrap="char",
+            font=self._font(10),
+            bg=T.SURFACE,
+            fg=T.TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=T.BORDER,
+            highlightcolor=T.PRIMARY,
+            padx=self._px(8),
+            pady=self._px(6),
+            undo=True,
+        )
+        self.reference_text.grid(row=0, column=0, sticky="ew")
+        reference_scroll = ttk.Scrollbar(answer_box, orient="vertical", command=self.reference_text.yview)
+        self.reference_text.configure(yscrollcommand=reference_scroll.set)
+        reference_scroll.grid(row=0, column=1, sticky="ns")
+        self.reference_text.bind("<<Modified>>", self._on_reference_answer_modified)
+
+        # Points ---------------------------------------------------------
+        points_head = tk.Frame(inner, bg=T.SURFACE)
+        points_head.grid(row=3, column=0, sticky="ew", pady=(self._px(10), self._px(4)))
+        tk.Label(
+            points_head, text="答案要点（可编辑）", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
+        ).pack(side="left")
+        tk.Label(
+            points_head,
+            text="关键词用“；”分隔；同一关键词的同义写法用“|”分隔",
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(8),
+        ).pack(side="left", padx=(self._px(8), 0))
+        self._button(
+            points_head,
+            "重新提取要点/关键词",
+            self._on_rebuild_reference_points,
+            kind="secondary",
+            size=8,
+        ).pack(side="right")
+        self._button(
+            points_head, "+ 添加要点", self._on_add_reference_point, kind="ghost", size=8
+        ).pack(side="right", padx=(0, self._px(4)))
+
+        points_frame = tk.Frame(inner, bg=T.SURFACE)
+        points_frame.grid(row=4, column=0, sticky="ew")
+        points_frame.grid_columnconfigure(0, weight=1)
+        self._reference_points_frame = points_frame
+        if not question.answer_points:
+            tk.Label(
+                points_frame,
+                text="还没有要点。填写参考答案后点击“重新提取要点/关键词”，或手动添加要点。",
+                bg=T.SURFACE,
+                fg=T.MUTED,
+                font=self._font(9),
+                anchor="w",
+            ).grid(row=0, column=0, sticky="w", pady=self._px(4))
+        for point_index, point in enumerate(question.answer_points):
+            block = tk.Frame(
+                points_frame,
+                bg=T.SURFACE,
+                highlightbackground=T.BORDER,
+                highlightthickness=1,
+            )
+            block.grid(row=point_index, column=0, sticky="ew", pady=(0, self._px(6)))
+            block.grid_columnconfigure(0, weight=1)
+            point_head = tk.Frame(block, bg=T.SURFACE)
+            point_head.grid(row=0, column=0, sticky="ew", padx=self._px(8), pady=(self._px(5), self._px(2)))
+            tk.Label(
+                point_head,
+                text=f"要点 {point_index + 1}",
+                bg=T.PRIMARY_SOFT,
+                fg=T.PRIMARY_DARK,
+                font=self._font(8, "bold"),
+                padx=self._px(6),
+                pady=self._px(1),
+            ).pack(side="left")
+            self._button(
+                point_head,
+                "删除要点",
+                lambda idx=point_index: self._on_delete_reference_point(idx),
+                kind="ghost",
+                size=8,
+            ).pack(side="right")
+            point_text = tk.Text(
+                block,
+                height=2,
+                wrap="char",
+                font=self._font(9),
+                bg=T.SURFACE,
+                fg=T.TEXT,
+                relief="flat",
+                bd=0,
+                highlightthickness=1,
+                highlightbackground=T.BORDER,
+                highlightcolor=T.PRIMARY,
+                padx=self._px(6),
+                pady=self._px(4),
+                undo=True,
+            )
+            point_text.grid(row=1, column=0, sticky="ew", padx=self._px(8))
+            point_text.insert("1.0", str(point.get("text") or ""))
+            point_text.edit_modified(False)
+            point_text.bind(
+                "<<Modified>>",
+                lambda _event, idx=point_index, widget=point_text: self._on_reference_point_modified(idx, widget),
+            )
+            self._point_text_widgets.append(point_text)
+            keyword_row = tk.Frame(block, bg=T.SURFACE)
+            keyword_row.grid(row=2, column=0, sticky="ew", padx=self._px(8), pady=(self._px(3), self._px(6)))
+            keyword_row.grid_columnconfigure(1, weight=1)
+            tk.Label(
+                keyword_row, text="关键词", bg=T.SURFACE, fg=T.MUTED, font=self._font(8)
+            ).grid(row=0, column=0, sticky="w", padx=(0, self._px(6)))
+            keyword_var = tk.StringVar(value="；".join(point.get("keywords") or []))
+            keyword_var.trace_add(
+                "write",
+                lambda *_args, idx=point_index, var=keyword_var: self._on_reference_keywords_changed(idx, var),
+            )
+            self._keyword_vars.append(keyword_var)
+            ttk.Entry(keyword_row, textvariable=keyword_var, font=self._font(9)).grid(
+                row=0, column=1, sticky="ew"
+            )
+
+        self._update_reference_hint(question.reference_answer)
+        # Fill the text after all traces are attached so nothing fires early.
+        self.reference_text.insert("1.0", question.reference_answer)
+        self.reference_text.edit_modified(False)
+        try:
+            editor.bind_wheel()
+        except Exception:
+            pass
+
+    def _update_reference_hint(self, text: str) -> None:
+        if not hasattr(self, "reference_hint_label"):
+            return
+        if str(text or "").strip():
+            self.reference_hint_label.configure(
+                text="完整展示、不自动判分；要点仅作回忆提示",
+                fg=T.MUTED,
+            )
+        else:
+            self.reference_hint_label.configure(
+                text="当前为空：这是一张无答案卡片，不会阻止保存，可稍后补充",
+                fg=T.WARNING,
+            )
+
+    def _on_reference_category_changed(self, *_args) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type not in REFERENCE_TYPES:
+            return
+        value = self.category_var.get().strip()
+        if question.category != value:
+            question.category = value
+            self._mark_edited()
+
+    def _on_reference_answer_modified(self, _event=None) -> None:
+        widget = getattr(self, "reference_text", None)
+        if widget is None:
+            return
+        if self._loading or self.session is None or self.current_index < 0:
+            try:
+                widget.edit_modified(False)
+            except Exception:
+                pass
+            return
+        widget.edit_modified(False)
+        question = self.session.questions[self.current_index]
+        if question.type not in REFERENCE_TYPES:
+            return
+        value = widget.get("1.0", "end-1c")
+        value = value.replace("\r\n", "\n").rstrip()
+        if value != question.reference_answer:
+            question.reference_answer = value
+            self._update_reference_hint(value)
+            self._mark_edited()
+
+    def _on_reference_point_modified(self, index: int, widget: tk.Text) -> None:
+        if widget.edit_modified() is False:
+            return
+        widget.edit_modified(False)
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type not in REFERENCE_TYPES or not 0 <= index < len(question.answer_points):
+            return
+        value = widget.get("1.0", "end-1c").strip()
+        if question.answer_points[index].get("text") != value:
+            question.answer_points[index]["text"] = value
+            self._mark_edited()
+
+    def _on_reference_keywords_changed(self, index: int, var: tk.StringVar) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type not in REFERENCE_TYPES or not 0 <= index < len(question.answer_points):
+            return
+        keywords: list[str] = []
+        for raw in str(var.get() or "").replace(";", "；").split("；"):
+            parts = [part.strip() for part in raw.split("|") if part.strip()]
+            term = "|".join(parts)
+            if term:
+                keywords.append(term)
+        if question.answer_points[index].get("keywords") != keywords:
+            question.answer_points[index]["keywords"] = keywords
+            self._mark_edited()
+
+    def _on_rebuild_reference_points(self) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type not in REFERENCE_TYPES:
+            return
+        # Sync the latest reference text from the widget before rebuilding.
+        if hasattr(self, "reference_text"):
+            question.reference_answer = self.reference_text.get("1.0", "end-1c").replace("\r\n", "\n").rstrip()
+        if not question.reference_answer.strip():
+            messagebox.showinfo("提示", "参考答案为空，没有可提取的要点。", parent=self)
+            return
+        if question.answer_points:
+            if not messagebox.askyesno(
+                "重新提取要点？",
+                "将根据当前参考答案重新拆分要点并提取关键词，覆盖现有要点和关键词。\n\n继续吗？",
+                parent=self,
+                default=messagebox.NO,
+            ):
+                return
+        self.session.rebuild_reference_points(self.current_index)
+        self._load_question(self.current_index)
+        self._mark_edited(immediate=True)
+
+    def _on_add_reference_point(self) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type not in REFERENCE_TYPES:
+            return
+        question.answer_points.append({"text": "", "keywords": []})
+        self.session.dirty = True
+        self._load_question(self.current_index)
+        self._mark_edited(immediate=True)
+
+    def _on_delete_reference_point(self, index: int) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type not in REFERENCE_TYPES or not 0 <= index < len(question.answer_points):
+            return
+        question.answer_points.pop(index)
+        self.session.dirty = True
+        self._load_question(self.current_index)
+        self._mark_edited(immediate=True)
 
     def _update_editor_header(self) -> None:
         session = self.session
@@ -1621,10 +1979,14 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         issues = session.issues()
         complete = not issues
         if issues:
-            missing = sum(1 for question in session.questions if not question.answer)
+            missing = sum(
+                1
+                for question in session.questions
+                if question.type in OBJECTIVE_TYPES and not question.answer
+            )
             detail = f"还有 {len(issues)} 条待处理提示"
             if missing:
-                detail += f"，其中 {missing} 题还没有答案"
+                detail += f"，其中 {missing} 道客观题还没有答案"
             if not messagebox.askyesno(
                 "保存为草稿？",
                 f"{detail}。\n\n现在保存的是草稿（不会加入题库列表），之后还可以继续修改；"
@@ -1687,9 +2049,17 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         else:
             note = "\n\n当前仍是草稿，尚未加入题库；处理完全部提示并再次保存后即可加入。"
         self._set_status(f"已保存：{saved}")
+        counts = session.stats()
+        breakdown = f"共 {counts['total']} 题"
+        if counts.get("reference_total"):
+            breakdown += (
+                f"（客观题 {counts['objective_total']} 道 / 对照卡片 {counts['reference_total']} 张"
+                + (f"，其中无答案卡片 {counts['no_answer_cards']} 张" if counts.get("no_answer_cards") else "")
+                + "）"
+            )
         messagebox.showinfo(
             "保存成功",
-            f"已保存到：\n{saved}\n\n共 {len(session.questions)} 题。{note}",
+            f"已保存到：\n{saved}\n\n{breakdown}。{note}",
             parent=self,
         )
 
@@ -1705,6 +2075,16 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         if study is not None and study.winfo_exists():
             if not messagebox.askyesno(
                 "正在练习", "还有正在进行的练习 / 考试窗口，确定退出吗？", parent=self, default=messagebox.NO
+            ):
+                return
+        subjective = getattr(self, "_subjective_window", None)
+        try:
+            subjective_open = subjective is not None and subjective.winfo_exists()
+        except Exception:
+            subjective_open = False
+        if subjective_open:
+            if not messagebox.askyesno(
+                "正在学习主观题", "还有正在进行的主观题窗口，确定退出吗？", parent=self, default=messagebox.NO
             ):
                 return
         if self.session is not None and self.session.dirty:
@@ -1723,6 +2103,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             self.history.close()
         except Exception:
             pass
+        try:
+            self.subjective_deck.close()
+        except Exception:
+            pass
         self.destroy()
 
 
@@ -1735,7 +2119,7 @@ ReviewApp = LazyApp
 # ---------------------------------------------------------------------------
 
 
-def _write_diagnostics(out_path: str) -> int:
+def _write_diagnostics(out_path: str, data_dir: str | Path | None = None) -> int:
     """Write a small JSON report about the runtime (used to verify packages)."""
 
     import io
@@ -1750,7 +2134,7 @@ def _write_diagnostics(out_path: str) -> int:
     info: dict = {
         "version": __version__,
         "frozen": bool(getattr(sys, "frozen", False)),
-        "data_dir": str(resolve_data_dir()),
+        "data_dir": str(resolve_data_dir(data_dir)),
         "example_path": str(example) if example else None,
         "ai_pack_dir": str(pack) if pack else None,
         "ocr_available": ocr_available(),
@@ -1762,6 +2146,9 @@ def _write_diagnostics(out_path: str) -> int:
             result = extract_file(example)
             info["example_extract"] = {
                 "total": result.stats.get("total"),
+                "objective_total": result.stats.get("objective_total"),
+                "reference_total": result.stats.get("reference_total"),
+                "no_answer_cards": result.stats.get("no_answer_cards"),
                 "issues": len(result.issues),
             }
         except Exception as exc:
@@ -1795,7 +2182,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Lazy 离线题库与刷题助手：文档审校导入、刷题、错题本、模拟考试。",
     )
     parser.add_argument("input", nargs="?", help="启动时自动打开的文档（.docx / .doc / .pdf）")
-    parser.add_argument("--page", choices=["home", "exam", "banks", "wrong", "history", "review", "settings"], default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--page", choices=["home", "subjective", "exam", "banks", "wrong", "history", "review", "settings"], default=None, help=argparse.SUPPRESS)
     parser.add_argument("--data-dir", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--diagnose-out", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--version", action="version", version=f"lazyquiz {__version__}")
@@ -1803,7 +2190,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.diagnose_out:
-        return _write_diagnostics(args.diagnose_out)
+        return _write_diagnostics(args.diagnose_out, args.data_dir)
 
     try:
         app = LazyApp(

@@ -1,4 +1,4 @@
-"""Build the Windows onedir package for Lazy (v0.6).
+"""Build the Windows onedir package for Lazy (v0.7).
 
 Usage (from the repository root, inside the venv that has ``.[ocr,build]``)::
 
@@ -8,7 +8,7 @@ Usage (from the repository root, inside the venv that has ``.[ocr,build]``)::
 
 Output:
     dist/LazyQuiz/LazyQuiz.exe        (windowed app, onedir)
-    dist/LazyQuiz-v0.6.1-windows-x64.zip
+    dist/LazyQuiz-v0.7.0-windows-x64.zip
 """
 
 from __future__ import annotations
@@ -83,6 +83,11 @@ def build(include_ocr: bool = True) -> Path:
     ):
         if source.exists():
             cmd.extend(_add_data(source, target))
+
+    # jieba's offline dictionary (dict.txt) is package data used for keyword
+    # hints on subjective cards.
+    if importlib.util.find_spec("jieba") is not None:
+        cmd += ["--collect-data", "jieba"]
 
     if include_ocr and importlib.util.find_spec("rapidocr_onnxruntime") is not None:
         # RapidOCR ships ONNX models + config.yaml as package data.

@@ -1,0 +1,698 @@
+"""The sidebar 「主观题」 page: deck overview, A/B/C study modes, export."""
+
+from __future__ import annotations
+
+import datetime as _dt
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from ..cards import (
+    SCOPE_ALL,
+    SCOPE_DUE,
+    SCOPE_NEEDS_WORK,
+    SCOPE_NEW,
+    build_deck,
+    deck_stats,
+    due_display,
+    filter_deck,
+    format_intervals,
+    type_display_label,
+)
+from ..library import flatten_questions
+from ..reference_export import write_export
+from ..review import session_from_bank_file
+from ..schema import REFERENCE_TYPES
+from ..storage import safe_filename
+from . import theme as T
+from .subjective_window import SubjectiveCardWindow
+from .theme import make_button, make_card
+
+SUBJECTIVE_TYPE_FILTERS: dict[str, str | None] = {
+    "全部对照题": None,
+    "主观题": "subjective",
+    "翻译": "translation",
+    "填空": "cloze",
+    "对照题": "reference",
+}
+
+# Scopes shown as tabs above the card list.
+SUBJECTIVE_TABS: tuple[tuple[str, str], ...] = (
+    (SCOPE_ALL, "全部卡片"),
+    (SCOPE_NEEDS_WORK, "待巩固"),
+    (SCOPE_DUE, "今日到期"),
+    (SCOPE_NEW, "新卡"),
+)
+
+SUBJECTIVE_MODE_DEFS = (
+    (
+        "browse",
+        "A",
+        "浏览背诵",
+        "题目和参考答案直接看，翻卡浏览；不记录任何进度。",
+        "开始 A 浏览",
+    ),
+    (
+        "recall",
+        "B",
+        "回忆自评",
+        "先回忆或作答（纸笔 / 键盘），再看参考答案并自评 不会 / 模糊 / 掌握。",
+        "开始 B 回忆",
+    ),
+    (
+        "review",
+        "C",
+        "待巩固",
+        "只练标记为“不会 / 模糊”的卡片；掌握后移出，并按间隔安排下次复习。",
+        "开始 C 待巩固",
+    ),
+)
+
+EXPORT_FORMATS = {
+    "md": ("Markdown 卡片", ".md", "Markdown 文件（*.md）"),
+    "html": ("可打印 HTML", ".html", "HTML 文件（*.html）"),
+    "txt": ("纯文本", ".txt", "文本文件（*.txt）"),
+}
+
+
+def _short(text: object, limit: int = 80) -> str:
+    flat = " ".join(str(text or "").split())
+    if len(flat) <= limit:
+        return flat
+    return flat[: limit - 1] + "…"
+
+
+def _detail_text(item: dict, *, cram: bool) -> str:
+    progress = item.get("_progress") or {}
+    lines = [
+        f"【{item.get('_status_label', '')}】{type_display_label(item)}"
+        + (f" · {item.get('chapter')}" if item.get("chapter") else "")
+        + (f" · {item.get('bank_name')}" if item.get("bank_name") else ""),
+    ]
+    if progress.get("review_count") or progress.get("needs_work"):
+        lines.append(f"下次复习：{due_display(progress, cram=cram)}")
+        lines.append(
+            f"已复习 {int(progress.get('review_count') or 0)} 次"
+            + (
+                f" · 上次自评：{_rating_label(progress.get('last_rating'))}"
+                if progress.get("last_rating")
+                else ""
+            )
+        )
+    lines.append("")
+    lines.append(str(item.get("stem") or ""))
+    reference = str(item.get("reference_answer") or "").strip()
+    lines.append("")
+    lines.append("参考答案：")
+    lines.append(
+        reference
+        if reference
+        else "（原文未提供参考答案——这是一张无答案卡片；可点击上方“编辑题库…”补充）"
+    )
+    return "\n".join(lines)
+
+
+def _rating_label(rating: object) -> str:
+    from ..cards import RATING_LABELS
+
+    return RATING_LABELS.get(str(rating or ""), "")
+
+
+class SubjectivePagesMixin:
+    """Mixin for :class:`lazyquiz.gui.app.LazyApp` implementing the 主观题 page."""
+
+    # ------------------------------------------------------------------
+    # Page construction
+    # ------------------------------------------------------------------
+
+    def _build_subjective_page(self) -> tk.Frame:
+        page = tk.Frame(self.page_container, bg=T.BG)
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(2, weight=1)
+        self._subjective_items: list[dict] = []
+        self._subjective_by_key: dict[str, dict] = {}
+        self._subjective_scope = SCOPE_ALL
+        self._subjective_tree_keys: list[str] = []
+
+        # Toolbar --------------------------------------------------------
+        toolbar = tk.Frame(page, bg=T.BG)
+        toolbar.grid(row=0, column=0, sticky="ew", padx=T.px(self, 18), pady=(T.px(self, 14), T.px(self, 4)))
+        tk.Label(toolbar, text="题库", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
+        self.subjective_bank_var = tk.StringVar(value="全部题库")
+        self.subjective_bank_combo = ttk.Combobox(
+            toolbar,
+            textvariable=self.subjective_bank_var,
+            values=["全部题库"],
+            state="readonly",
+            width=22,
+            font=T.font(self, 9),
+        )
+        self.subjective_bank_combo.pack(side="left", padx=(T.px(self, 5), T.px(self, 10)))
+        self.subjective_bank_combo.bind("<<ComboboxSelected>>", self._on_subjective_filter_changed)
+        tk.Label(toolbar, text="题型", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
+        self.subjective_type_var = tk.StringVar(value="全部对照题")
+        self.subjective_type_combo = ttk.Combobox(
+            toolbar,
+            textvariable=self.subjective_type_var,
+            values=list(SUBJECTIVE_TYPE_FILTERS.keys()),
+            state="readonly",
+            width=11,
+            font=T.font(self, 9),
+        )
+        self.subjective_type_combo.pack(side="left", padx=(T.px(self, 5), T.px(self, 10)))
+        self.subjective_type_combo.bind("<<ComboboxSelected>>", self._on_subjective_filter_changed)
+        tk.Label(toolbar, text="搜索", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
+        self.subjective_search_var = tk.StringVar(value="")
+        self.subjective_search_var.trace_add("write", self._on_subjective_filter_changed)
+        self.subjective_search_entry = ttk.Entry(
+            toolbar, textvariable=self.subjective_search_var, width=18, font=T.font(self, 9)
+        )
+        self.subjective_search_entry.pack(side="left", padx=(T.px(self, 5), T.px(self, 8)), fill="x", expand=True)
+        make_button(toolbar, "刷新", self._refresh_subjective_page, kind="ghost", size=9).pack(side="left")
+        make_button(
+            toolbar, "编辑题库…", self._on_edit_subjective_bank, kind="secondary", size=9
+        ).pack(side="left", padx=(T.px(self, 4), 0))
+        self.subjective_export_btn = tk.Menubutton(
+            toolbar,
+            text="导出卡片 ▾",
+            bg=T.SURFACE,
+            fg=T.TEXT,
+            activebackground=T.HOVER_BG,
+            activeforeground=T.TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=T.BORDER,
+            highlightcolor=T.BORDER,
+            font=T.font(self, 9),
+            padx=T.px(self, 9),
+            pady=T.px(self, 4),
+            cursor="hand2",
+        )
+        export_menu = tk.Menu(
+            self.subjective_export_btn,
+            tearoff=False,
+            bg=T.SURFACE,
+            fg=T.TEXT,
+            activebackground=T.PRIMARY_SOFT,
+            activeforeground=T.PRIMARY_DARK,
+            font=T.font(self, 9),
+        )
+        export_menu.add_command(label="Markdown（.md）", command=lambda: self._on_export_subjective("md"))
+        export_menu.add_command(label="可打印 HTML（.html）", command=lambda: self._on_export_subjective("html"))
+        export_menu.add_command(label="纯文本（.txt）", command=lambda: self._on_export_subjective("txt"))
+        self.subjective_export_btn.configure(menu=export_menu)
+        self.subjective_export_btn.pack(side="left", padx=(T.px(self, 8), 0))
+
+        # Mode cards -----------------------------------------------------
+        modes_frame = tk.Frame(page, bg=T.BG)
+        modes_frame.grid(row=1, column=0, sticky="ew", padx=T.px(self, 12), pady=(T.px(self, 4), T.px(self, 6)))
+        for column in range(3):
+            modes_frame.grid_columnconfigure(column, weight=1, uniform="subj_mode")
+        for index, (mode, badge, title, desc, action) in enumerate(SUBJECTIVE_MODE_DEFS):
+            card = make_card(modes_frame)
+            card.grid(row=0, column=index, sticky="nsew", padx=T.px(self, 6), pady=T.px(self, 2))
+            inner = tk.Frame(card, bg=T.SURFACE)
+            inner.pack(fill="both", expand=True, padx=T.px(self, 12), pady=T.px(self, 9))
+            top = tk.Frame(inner, bg=T.SURFACE)
+            top.pack(fill="x")
+            tk.Label(
+                top,
+                text=badge,
+                bg=T.PRIMARY_SOFT,
+                fg=T.PRIMARY_DARK,
+                font=T.font(self, 12, "bold"),
+                width=2,
+                padx=T.px(self, 4),
+                pady=T.px(self, 2),
+            ).pack(side="left")
+            tk.Label(top, text=title, bg=T.SURFACE, fg=T.TEXT, font=T.font(self, 11, "bold")).pack(
+                side="left", padx=(T.px(self, 8), 0)
+            )
+            tk.Label(
+                inner,
+                text=desc,
+                bg=T.SURFACE,
+                fg=T.MUTED,
+                font=T.font(self, 9),
+                justify="left",
+                anchor="w",
+                wraplength=T.px(self, 340),
+            ).pack(fill="x", anchor="w", pady=(T.px(self, 4), T.px(self, 6)))
+            make_button(
+                inner,
+                action,
+                lambda value=mode: self._on_start_subjective_mode(value),
+                kind="primary" if mode == "recall" else "secondary",
+                size=9,
+            ).pack(anchor="w")
+
+        # Deck card ------------------------------------------------------
+        card = make_card(page)
+        card.grid(row=2, column=0, sticky="nsew", padx=T.px(self, 18), pady=(0, T.px(self, 14)))
+        card.grid_columnconfigure(0, weight=1)
+        card.grid_rowconfigure(1, weight=1)
+
+        head = tk.Frame(card, bg=T.SURFACE)
+        head.grid(row=0, column=0, sticky="ew", padx=T.px(self, 12), pady=(T.px(self, 9), T.px(self, 3)))
+        tabs = tk.Frame(head, bg=T.SURFACE)
+        tabs.pack(side="left")
+        self.subjective_tab_buttons: dict[str, tk.Button] = {}
+        for scope, label in SUBJECTIVE_TABS:
+            button = tk.Button(
+                tabs,
+                text=label,
+                command=lambda value=scope: self._set_subjective_scope(value),
+                relief="flat",
+                bd=0,
+                highlightthickness=0,
+                font=T.font(self, 10),
+                padx=T.px(self, 10),
+                pady=T.px(self, 5),
+                cursor="hand2",
+            )
+            button.pack(side="left", padx=(0, T.px(self, 4)))
+            self.subjective_tab_buttons[scope] = button
+        self.subjective_stats_label = tk.Label(
+            head, text="", bg=T.SURFACE, fg=T.MUTED, font=T.font(self, 9)
+        )
+        self.subjective_stats_label.pack(side="right")
+
+        tree_frame = tk.Frame(card, bg=T.SURFACE)
+        tree_frame.grid(row=1, column=0, sticky="nsew", padx=T.px(self, 10), pady=(T.px(self, 2), T.px(self, 6)))
+        tree_frame.grid_rowconfigure(0, weight=1)
+        tree_frame.grid_columnconfigure(0, weight=1)
+        columns = ("status", "type", "stem", "bank", "chapter", "due")
+        self.subjective_tree = ttk.Treeview(
+            tree_frame, columns=columns, show="headings", selectmode="browse", height=10
+        )
+        for column, heading, width, anchor in (
+            ("status", "状态", 76, "center"),
+            ("type", "题型", 90, "center"),
+            ("stem", "题干", 360, "w"),
+            ("bank", "题库", 160, "w"),
+            ("chapter", "章节", 190, "w"),
+            ("due", "下次复习", 150, "center"),
+        ):
+            self.subjective_tree.heading(column, text=heading, anchor=anchor)
+            self.subjective_tree.column(
+                column,
+                width=T.px(self, width),
+                anchor=anchor,
+                stretch=(column == "stem"),
+                minwidth=T.px(self, 60),
+            )
+        self.subjective_tree.tag_configure("warn", foreground=T.WARNING)
+        self.subjective_tree.tag_configure("ok", foreground=T.SUCCESS)
+        self.subjective_tree.tag_configure("muted", foreground=T.MUTED)
+        self.subjective_tree.tag_configure("normal", foreground=T.TEXT)
+        tree_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.subjective_tree.yview)
+        self.subjective_tree.configure(yscrollcommand=tree_scroll.set)
+        self.subjective_tree.grid(row=0, column=0, sticky="nsew")
+        tree_scroll.grid(row=0, column=1, sticky="ns")
+        self.subjective_tree.bind("<<TreeviewSelect>>", self._on_subjective_select)
+        self.subjective_tree.bind("<Double-1>", self._on_subjective_open_selected)
+
+        self.subjective_detail = tk.Text(
+            card,
+            height=5,
+            wrap="char",
+            font=T.font(self, 10),
+            bg=T.SURFACE,
+            fg=T.TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=T.BORDER,
+            padx=T.px(self, 10),
+            pady=T.px(self, 7),
+            state="disabled",
+        )
+        self.subjective_detail.grid(
+            row=2, column=0, sticky="ew", padx=T.px(self, 10), pady=(0, T.px(self, 10))
+        )
+        self._set_subjective_detail(
+            "选择一张卡片查看摘要；双击可直接从该卡片开始 B 回忆自评。\n"
+            "A 浏览不记录进度；B 回忆用「不会 / 模糊 / 掌握」自评；C 只练待巩固卡片。"
+        )
+        self._update_subjective_tabs()
+        return page
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+
+    def _set_subjective_detail(self, text: str) -> None:
+        self.subjective_detail.configure(state="normal")
+        self.subjective_detail.delete("1.0", "end")
+        self.subjective_detail.insert("1.0", text)
+        self.subjective_detail.configure(state="disabled")
+
+    def _all_reference_questions(self) -> list[dict]:
+        return [
+            question
+            for question in flatten_questions(self.banks)
+            if question.get("type") in REFERENCE_TYPES
+        ]
+
+    def _collect_subjective_deck(self, scope: str, *, now=None) -> tuple[list[dict], list[dict]]:
+        """Return ``(base_items, scoped_items)`` for the current filters/search."""
+
+        moment = now or _dt.datetime.now()
+        cram = bool(self.settings.subjective_cram)
+        bank_name = self.subjective_bank_var.get().strip()
+        bank_filter = None if bank_name in ("", "全部题库") else bank_name
+        type_filter = SUBJECTIVE_TYPE_FILTERS.get(self.subjective_type_var.get(), None)
+        try:
+            progress = self.subjective_deck.all_progress()
+        except Exception:
+            progress = {}
+        base = build_deck(
+            self._all_reference_questions(),
+            progress,
+            bank_filter=bank_filter,
+            type_filter=type_filter,
+            scope=SCOPE_ALL,
+            now=moment,
+            cram=cram,
+        )
+        needle = self.subjective_search_var.get().strip().lower()
+        if needle:
+            base = [
+                item
+                for item in base
+                if needle
+                in " ".join(
+                    [
+                        str(item.get("stem") or ""),
+                        str(item.get("chapter") or ""),
+                        str(item.get("category") or ""),
+                        str(item.get("reference_answer") or ""),
+                        str(item.get("bank_name") or ""),
+                    ]
+                ).lower()
+            ]
+        return base, filter_deck(base, scope, now=moment, cram=cram)
+
+    def _update_subjective_tabs(self, stats: dict[str, int] | None = None) -> None:
+        if not hasattr(self, "subjective_tab_buttons"):
+            return
+        labels = dict(SUBJECTIVE_TABS)
+        cram = bool(self.settings.subjective_cram)
+        if stats:
+            counts = {
+                SCOPE_ALL: stats.get("total", 0),
+                SCOPE_NEEDS_WORK: stats.get("needs_work", 0),
+                SCOPE_DUE: stats.get("total", 0) if cram else stats.get("due", 0),
+                SCOPE_NEW: stats.get("new", 0),
+            }
+        else:
+            counts = {}
+        for scope, button in self.subjective_tab_buttons.items():
+            text = labels[scope]
+            if stats and scope == SCOPE_DUE and cram:
+                text = "今日到期（冲刺=全部）"
+            if stats:
+                text = f"{text} {counts.get(scope, 0)}"
+            active = scope == self._subjective_scope
+            button.configure(
+                text=text,
+                bg=T.PRIMARY_SOFT if active else T.SURFACE,
+                fg=T.PRIMARY_DARK if active else T.MUTED,
+                activebackground=T.PRIMARY_SOFT if active else T.HOVER_BG,
+                activeforeground=T.PRIMARY_DARK if active else T.TEXT,
+                font=T.font(self, 10, "bold") if active else T.font(self, 10),
+            )
+
+    # ------------------------------------------------------------------
+    # Refresh / filtering
+    # ------------------------------------------------------------------
+
+    def _refresh_subjective_page(self) -> None:
+        self._reload_library()
+        bank_names = ["全部题库"]
+        for bank in self.banks:
+            if bank.name not in bank_names:
+                bank_names.append(bank.name)
+        self.subjective_bank_combo.configure(values=bank_names)
+        if self.subjective_bank_var.get() not in bank_names:
+            self.subjective_bank_var.set("全部题库")
+        self.subjective_type_combo.configure(values=list(SUBJECTIVE_TYPE_FILTERS.keys()))
+        if self.subjective_type_var.get() not in SUBJECTIVE_TYPE_FILTERS:
+            self.subjective_type_var.set("全部对照题")
+        self._refresh_subjective_deck()
+
+    def _refresh_subjective_deck(self) -> None:
+        if not hasattr(self, "subjective_tree"):
+            return
+        selected = self.subjective_tree.selection()
+        selected_key = selected[0] if selected else ""
+        if self._subjective_scope not in dict(SUBJECTIVE_TABS):
+            self._subjective_scope = SCOPE_ALL
+        now = _dt.datetime.now()
+        base, items = self._collect_subjective_deck(self._subjective_scope, now=now)
+        # Tab counts always show real overdue cards; in cram mode the "今日
+        # 到期" tab intentionally lists all cards (due dates are ignored).
+        stats = deck_stats(base, now=now, cram=False)
+        self._subjective_items = items
+        self._subjective_by_key = {str(item["qkey"]): item for item in items}
+        tree = self.subjective_tree
+        tree.delete(*tree.get_children())
+        cram = bool(self.settings.subjective_cram)
+        for item in items:
+            qkey = str(item["qkey"])
+            progress = item.get("_progress") or {}
+            status = str(item.get("_status") or "")
+            if status == "needs_work":
+                tag = "warn"
+            elif status == "due":
+                tag = "warn"
+            elif status == "new":
+                tag = "muted"
+            else:
+                tag = "ok"
+            due_text = "—" if not progress.get("review_count") and not progress.get("needs_work") else due_display(progress, cram=cram)
+            tree.insert(
+                "",
+                "end",
+                iid=qkey,
+                values=(
+                    item.get("_status_label", ""),
+                    type_display_label(item),
+                    _short(item.get("stem"), 72),
+                    item.get("bank_name") or "—",
+                    item.get("chapter") or "—",
+                    due_text,
+                ),
+                tags=(tag,),
+            )
+        self._update_subjective_tabs(stats)
+        if cram:
+            stats_text = (
+                f"共 {stats['total']} 张 · 待巩固 {stats['needs_work']} · 新卡 {stats['new']}"
+                " · 冲刺模式（忽略到期日）"
+            )
+        else:
+            stats_text = (
+                f"共 {stats['total']} 张 · 待巩固 {stats['needs_work']}"
+                f" · 今日到期 {stats['due']} · 新卡 {stats['new']}"
+                f" · 间隔 {format_intervals(self.settings.subjective_intervals)} 天"
+            )
+        self.subjective_stats_label.configure(text=stats_text)
+        if selected_key and selected_key in tree.get_children():
+            tree.selection_set(selected_key)
+            tree.focus(selected_key)
+            tree.see(selected_key)
+            self._set_subjective_detail(_detail_text(self._subjective_by_key[selected_key], cram=cram))
+        else:
+            self._set_subjective_detail(
+                "选择一张卡片查看摘要；双击可直接从该卡片开始 B 回忆自评。\n"
+                "A 浏览不记录进度；B 回忆用「不会 / 模糊 / 掌握」自评；C 只练待巩固卡片。"
+            )
+
+    def _on_subjective_filter_changed(self, *_args) -> None:
+        if getattr(self, "_loading", False) or not hasattr(self, "subjective_tree"):
+            return
+        self._refresh_subjective_deck()
+
+    def _set_subjective_scope(self, scope: str) -> None:
+        if scope not in dict(SUBJECTIVE_TABS):
+            return
+        self._subjective_scope = scope
+        self._refresh_subjective_deck()
+
+    def _on_subjective_select(self, _event=None) -> None:
+        selection = self.subjective_tree.selection()
+        if not selection:
+            return
+        item = self._subjective_by_key.get(selection[0])
+        if item is not None:
+            self._set_subjective_detail(
+                _detail_text(item, cram=bool(self.settings.subjective_cram))
+            )
+
+    # ------------------------------------------------------------------
+    # Starting study windows
+    # ------------------------------------------------------------------
+
+    def _on_start_subjective_mode(self, mode: str) -> None:
+        scope = SCOPE_NEEDS_WORK if mode == "review" else self._subjective_scope
+        _base, items = self._collect_subjective_deck(scope)
+        if not items:
+            if mode == "review":
+                messagebox.showinfo(
+                    "待巩固里还没有卡片",
+                    "先在 B 回忆自评中把“不会”或“模糊”的卡片标出来，它们会进入待巩固。",
+                    parent=self,
+                )
+            else:
+                messagebox.showinfo("提示", "当前筛选条件下没有可学习的卡片。", parent=self)
+            return
+        self._open_subjective_window(mode, items)
+
+    def _on_subjective_open_selected(self, _event=None) -> None:
+        selection = self.subjective_tree.selection()
+        if not selection:
+            return
+        keys = [str(item["qkey"]) for item in self._subjective_items]
+        if selection[0] not in keys:
+            return
+        self._open_subjective_window(
+            "recall", self._subjective_items, start_index=keys.index(selection[0])
+        )
+
+    def _open_subjective_window(
+        self, mode: str, items: list[dict], *, start_index: int = 0
+    ) -> None:
+        if not items:
+            return
+        existing = getattr(self, "_subjective_window", None)
+        if existing is not None:
+            try:
+                if existing.winfo_exists():
+                    messagebox.showinfo(
+                        "提示", "已有一个主观题窗口正在运行，请先完成或关闭它。", parent=self
+                    )
+                    existing.lift()
+                    existing.focus_force()
+                    return
+            except Exception:
+                pass
+        self._subjective_window = SubjectiveCardWindow(
+            self,
+            questions=items,
+            mode=mode,
+            deck=self.subjective_deck,
+            intervals=self.settings.subjective_intervals,
+            cram=bool(self.settings.subjective_cram),
+            on_change=self._on_subjective_cards_changed,
+            start_index=start_index,
+        )
+
+    def _on_subjective_cards_changed(self) -> None:
+        if getattr(self, "current_page", "") == "subjective" and hasattr(self, "subjective_tree"):
+            try:
+                if self.winfo_exists():
+                    self._refresh_subjective_deck()
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
+    # Editing a saved library bank (e.g. filling no-answer cards later)
+    # ------------------------------------------------------------------
+
+    def _subjective_edit_target(self) -> Path | None:
+        selection = self.subjective_tree.selection()
+        if selection:
+            item = self._subjective_by_key.get(selection[0])
+            if item is not None and item.get("bank_file"):
+                candidate = self.library.banks_dir / str(item["bank_file"])
+                if candidate.exists():
+                    return candidate
+        bank_name = self.subjective_bank_var.get().strip()
+        if bank_name not in ("", "全部题库"):
+            for bank in self.banks:
+                if bank.name == bank_name:
+                    return bank.path
+        if len(self.banks) == 1:
+            return self.banks[0].path
+        return None
+
+    def _on_edit_subjective_bank(self) -> None:
+        target = self._subjective_edit_target()
+        if target is None:
+            messagebox.showinfo(
+                "请选择题库",
+                "请先在左上角“题库”下拉框选择一个题库，或在列表中选中一张卡片，"
+                "再点击“编辑题库…”。",
+                parent=self,
+            )
+            return
+        if not self._confirm_discard():
+            return
+        try:
+            session = session_from_bank_file(target)
+        except Exception as exc:
+            messagebox.showerror("无法编辑题库", f"无法读取题库文件：\n{exc}", parent=self)
+            return
+        self.session = session
+        self.current_index = -1
+        self._loading = True
+        try:
+            self.name_var.set(session.name)
+        finally:
+            self._loading = False
+        self._populate_question_tree()
+        self._reset_filters()
+        self._populate_question_tree()
+        self._refresh_all()
+        self._show_editor()
+        self.show_page("review")
+        first_reference = next(
+            (i for i, q in enumerate(session.questions) if q.type in REFERENCE_TYPES),
+            0,
+        )
+        self._select_question(first_reference, reset_filters=True)
+        self._set_status(
+            f"正在编辑本地题库 {target.name} · 修改后点击右上角“保存为 JSON…”覆盖原文件即可生效"
+        )
+
+    # ------------------------------------------------------------------
+    # Export
+    # ------------------------------------------------------------------
+
+    def _on_export_subjective(self, fmt: str) -> None:
+        if fmt not in EXPORT_FORMATS:
+            return
+        items = list(getattr(self, "_subjective_items", []))
+        if not items:
+            messagebox.showinfo("提示", "当前列表没有可导出的卡片。", parent=self)
+            return
+        label, extension, pattern = EXPORT_FORMATS[fmt]
+        bank_name = self.subjective_bank_var.get().strip()
+        title = "主观题卡片" if bank_name in ("", "全部题库") else f"{bank_name} · 主观题卡片"
+        default_name = safe_filename(title) + extension
+        path = filedialog.asksaveasfilename(
+            parent=self,
+            title=f"导出主观题卡片（{label}）",
+            initialdir=str(Path.home() / "Desktop"),
+            initialfile=default_name,
+            defaultextension=extension,
+            filetypes=[(pattern, f"*{extension}"), ("所有文件", "*.*")],
+        )
+        if not path:
+            return
+        target = Path(path)
+        if not target.suffix:
+            target = target.with_suffix(extension)
+        try:
+            saved = write_export(items, target, fmt=fmt, title=title)
+        except OSError as exc:
+            messagebox.showerror("导出失败", f"无法写入文件：\n{exc}", parent=self)
+            return
+        extra = "\n\nHTML 文件可直接在浏览器中打印或另存为 PDF。" if fmt == "html" else ""
+        messagebox.showinfo(
+            "导出成功",
+            f"已导出 {len(items)} 张卡片（{label}）：\n{saved}{extra}",
+            parent=self,
+        )
