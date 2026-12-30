@@ -84,8 +84,8 @@ FONT_SCALES: tuple[float, ...] = (0.9, 1.0, 1.1, 1.2)
 FONT_FAMILIES: tuple[str, ...] = ("system", "pixel", "opencode")
 FONT_FAMILY_LABELS: dict[str, str] = {
     "system": "系统默认（微软雅黑）",
-    "pixel": "像素字体（我的世界风）",
-    "opencode": "OpenCode 同款（Inter）",
+    "pixel": "像素字体（建议用特大字号）",
+    "opencode": "Inter",
 }
 _theme_name = "light"
 _font_scale = 1.0
@@ -361,10 +361,18 @@ def pixel_font_size(widget: tk.Misc, size: float) -> int:
     on its native grid instead of being blurred by fractional point scaling.
     """
 
-    target = float(size) * _font_scale * 96.0 / 72.0 * ui_scale(widget)
-    if target < 14.0:
+    ui = ui_scale(widget)
+    scale = _font_scale
+    if scale >= 1.15:
+        # Extra large: render all pixel-font body text on the 2x grid too, so
+        # thin 1px strokes (and their ClearType colour fringes) are avoided.
+        logical = float(size) * ui
+        return 36 if logical >= 17.0 else 24
+    target = float(size) * scale * 96.0 / 72.0 * ui
+    threshold = 14.0 if scale <= 1.05 else 15.0
+    if target < threshold:
         return 12
-    if target < 28.0:
+    if target < 30.0:
         return 24
     return 36
 

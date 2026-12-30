@@ -418,15 +418,20 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert app.apply_font_family("system") is True
         app.update()
         assert app.settings.font_family == "system"
+        sidebar_width_zh = app.sidebar.winfo_width()
+        assert sidebar_width_zh > 0
         assert app.apply_language("en") is True
         app.update()
         assert app.settings.language == "en"
         assert app.current_page == "settings"
         assert app.page_title_label.cget("text") == "Settings"
         assert app.nav_buttons["settings"].cget("text") == "Settings"
+        # The sidebar keeps the Simplified-Chinese width in every language.
+        assert app.sidebar.winfo_width() == sidebar_width_zh
         assert app.apply_language("zh-Hans") is True
         app.update()
         assert app.page_title_label.cget("text") == "设置"
+        assert app.sidebar.winfo_width() == sidebar_width_zh
 
         # In-app file dialogs never focus a button (no Save button auto-focus).
         from lazyquiz.gui import dialogs

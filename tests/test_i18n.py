@@ -212,6 +212,17 @@ def test_pixel_font_uses_native_pixel_sizes_and_no_synthetic_bold(monkeypatch):
         assert theme.font(None, 9) == ("Fusion Pixel 12px", -24)
         assert theme.font(None, 12) == ("Fusion Pixel 12px", -36)
 
+        # Large keeps 10pt labels on the crisp 12px grid; Extra large moves
+        # body text to the 2x (24px) grid to avoid thin-stroke fringing.
+        theme.set_ui_scale(1.0)
+        theme.set_font_scale(1.1)
+        assert theme.font(None, 10) == ("Fusion Pixel 12px", -12)
+        assert theme.font(None, 11) == ("Fusion Pixel 12px", -24)
+        theme.set_font_scale(1.2)
+        assert theme.font(None, 9) == ("Fusion Pixel 12px", -24)
+        assert theme.font(None, 18, "bold") == ("Fusion Pixel 12px", -36)
+        theme.set_font_scale(1.0)
+
         theme.set_font_family("opencode")
         theme.set_ui_scale(1.0)
         monkeypatch.setattr(theme, "pick_font_family", lambda _widget: "Inter Hybrid")

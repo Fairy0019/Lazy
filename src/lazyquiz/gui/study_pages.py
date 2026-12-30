@@ -89,6 +89,17 @@ STUDY_MODE_CARDS = [
     ("recite", "背题模式", "直接看题干与答案，快速过知识点", "背"),
 ]
 
+# Simplified-Chinese source labels used to compute the fixed sidebar width.
+# The width is calculated from these labels once and then kept identical for
+# every interface language, so switching 简体 / 繁體 / English never makes the
+# sidebar jump wider or narrower.
+SIDEBAR_WIDTH_LABELS: tuple[str, ...] = (
+    "离线题库 · 刷题助手",
+    "切换到浅色模式",
+    "切换到深色模式",
+    "数据只保存在本机",
+)
+
 
 class StudyPagesMixin(SubjectivePagesMixin):
     """Mixin for :class:`lazyquiz.gui.app.LazyApp` implementing study features."""
@@ -97,16 +108,56 @@ class StudyPagesMixin(SubjectivePagesMixin):
     # Sidebar & navigation
     # ------------------------------------------------------------------
 
+    def _sidebar_width(self) -> int:
+        """Fixed sidebar width matching the Simplified-Chinese layout."""
+
+        from tkinter import font as tkfont
+
+        def measure(font_spec, text: str) -> int:
+            try:
+                return tkfont.Font(root=self, font=font_spec).measure(text)
+            except Exception:
+                return 0
+
+        pad_brand = px(self, 18)
+        width = measure(self._font(18, "bold"), "LazyQuiz") + 2 * pad_brand
+        width = max(
+            width,
+            measure(self._font(9), SIDEBAR_WIDTH_LABELS[0]) + 2 * pad_brand,
+        )
+        nav_pad = px(self, 10) + px(self, 12) + 2
+        for _key, label in NAV_ITEMS:
+            width = max(width, measure(self._font(10), label) + nav_pad + px(self, 10))
+        toggle_pad = px(self, 8) + px(self, 10) + 2
+        for label in SIDEBAR_WIDTH_LABELS[1:3]:
+            width = max(width, measure(self._font(9), label) + toggle_pad + px(self, 8))
+        footer_pad = 2 * pad_brand
+        width = max(
+            width,
+            measure(self._font(8), f"v{__version__} · 完全离线") + footer_pad,
+            measure(self._font(8), SIDEBAR_WIDTH_LABELS[3]) + footer_pad,
+        )
+        return max(px(self, 96), width + px(self, 8))
+
     def _build_sidebar(self, parent: tk.Frame) -> None:
-        side = tk.Frame(parent, bg=T.SURFACE)
+        sidebar_width = self._sidebar_width()
+        side = tk.Frame(parent, bg=T.SURFACE, width=sidebar_width)
         side.grid(row=0, column=0, sticky="ns")
+        side.pack_propagate(False)
         self.sidebar = side
+        self.sidebar_width = sidebar_width
         brand = tk.Frame(side, bg=T.SURFACE)
         brand.pack(fill="x", padx=px(self, 18), pady=(px(self, 18), px(self, 8)))
         tk.Label(brand, text="LazyQuiz", bg=T.SURFACE, fg=T.PRIMARY, font=self._font(18, "bold")).pack(anchor="w")
-        tk.Label(brand, text=tr('离线题库 · 刷题助手'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
-            anchor="w", pady=(px(self, 2), 0)
-        )
+        tk.Label(
+            brand,
+            text=tr('离线题库 · 刷题助手'),
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(9),
+            justify="left",
+            wraplength=max(px(self, 60), sidebar_width - 2 * px(self, 18) - px(self, 4)),
+        ).pack(anchor="w", pady=(px(self, 2), 0))
 
         nav = tk.Frame(side, bg=T.SURFACE)
         nav.pack(fill="x", padx=px(self, 10), pady=(px(self, 8), 0))
@@ -138,6 +189,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             font=self._font(8),
             justify="left",
             anchor="w",
+            wraplength=max(px(self, 60), sidebar_width - 2 * px(self, 18) - px(self, 4)),
         )
         footer.pack(side="bottom", fill="x", padx=px(self, 18), pady=px(self, 14))
 
