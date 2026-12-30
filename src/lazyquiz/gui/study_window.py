@@ -17,7 +17,7 @@ from ..study import (
     summarize,
 )
 from . import theme as T
-from .theme import apply_icon, bind_click, make_button, make_card, px
+from .theme import RoundedCard, apply_icon, bind_click, make_button, make_card, px
 from .theme import font as ui_font
 
 
@@ -521,7 +521,7 @@ class StudyWindow(tk.Toplevel):
         options = question.get("options") or []
         for option in options:
             key = str(option.get("key", "?"))
-            row = tk.Frame(options_frame, bg=T.SURFACE, highlightbackground=T.BORDER, highlightthickness=1, cursor="hand2")
+            row = RoundedCard(options_frame, fill=T.SURFACE, outline=T.BORDER, radius=10, cursor="hand2")
             row.pack(fill="x", pady=px(self, 5))
             key_label = tk.Label(
                 row,
@@ -630,7 +630,7 @@ class StudyWindow(tk.Toplevel):
         else:
             text = "回答错误　正确答案：" + display_answer(qtype, question.get("answer", []))
             bg, fg = T.DANGER_SOFT, T.DANGER
-        banner = tk.Frame(self.feedback_frame, bg=bg)
+        banner = RoundedCard(self.feedback_frame, fill=bg, outline=bg, radius=10)
         banner.pack(fill="x")
         tk.Label(
             banner,

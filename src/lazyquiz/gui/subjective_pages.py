@@ -26,7 +26,14 @@ from ..schema import REFERENCE_TYPES
 from ..storage import safe_filename
 from . import theme as T
 from .subjective_window import SubjectiveCardWindow
-from .theme import make_button, make_card
+from .theme import (
+    RoundedButton,
+    RoundedCombobox,
+    RoundedEntry,
+    make_badge,
+    make_button,
+    make_card,
+)
 
 SUBJECTIVE_TYPE_FILTERS: dict[str, str | None] = {
     "全部对照题": None,
@@ -139,7 +146,7 @@ class SubjectivePagesMixin:
         toolbar.grid(row=0, column=0, sticky="ew", padx=T.px(self, 18), pady=(T.px(self, 14), T.px(self, 4)))
         tk.Label(toolbar, text="题库", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
         self.subjective_bank_var = tk.StringVar(value="全部题库")
-        self.subjective_bank_combo = ttk.Combobox(
+        self.subjective_bank_combo = RoundedCombobox(
             toolbar,
             textvariable=self.subjective_bank_var,
             values=["全部题库"],
@@ -151,7 +158,7 @@ class SubjectivePagesMixin:
         self.subjective_bank_combo.bind("<<ComboboxSelected>>", self._on_subjective_filter_changed)
         tk.Label(toolbar, text="题型", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
         self.subjective_type_var = tk.StringVar(value="全部对照题")
-        self.subjective_type_combo = ttk.Combobox(
+        self.subjective_type_combo = RoundedCombobox(
             toolbar,
             textvariable=self.subjective_type_var,
             values=list(SUBJECTIVE_TYPE_FILTERS.keys()),
@@ -164,7 +171,7 @@ class SubjectivePagesMixin:
         tk.Label(toolbar, text="搜索", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
         self.subjective_search_var = tk.StringVar(value="")
         self.subjective_search_var.trace_add("write", self._on_subjective_filter_changed)
-        self.subjective_search_entry = ttk.Entry(
+        self.subjective_search_entry = RoundedEntry(
             toolbar, textvariable=self.subjective_search_var, width=18, font=T.font(self, 9)
         )
         self.subjective_search_entry.pack(side="left", padx=(T.px(self, 5), T.px(self, 8)), fill="x", expand=True)
@@ -172,25 +179,16 @@ class SubjectivePagesMixin:
         make_button(
             toolbar, "编辑题库…", self._on_edit_subjective_bank, kind="secondary", size=9
         ).pack(side="left", padx=(T.px(self, 4), 0))
-        self.subjective_export_btn = tk.Menubutton(
+        self.subjective_export_btn = make_button(
             toolbar,
-            text="导出卡片 ▾",
-            bg=T.SURFACE,
-            fg=T.TEXT,
-            activebackground=T.HOVER_BG,
-            activeforeground=T.TEXT,
-            relief="flat",
-            bd=0,
-            highlightthickness=1,
-            highlightbackground=T.BORDER,
-            highlightcolor=T.BORDER,
-            font=T.font(self, 9),
-            padx=T.px(self, 9),
-            pady=T.px(self, 4),
-            cursor="hand2",
+            "导出卡片 ▾",
+            self._on_export_menu_click,
+            kind="secondary",
+            size=9,
         )
-        export_menu = tk.Menu(
-            self.subjective_export_btn,
+        self.subjective_export_btn.pack(side="left", padx=(T.px(self, 8), 0))
+        self._subjective_export_menu = tk.Menu(
+            self,
             tearoff=False,
             bg=T.SURFACE,
             fg=T.TEXT,
@@ -198,11 +196,15 @@ class SubjectivePagesMixin:
             activeforeground=T.PRIMARY_DARK,
             font=T.font(self, 9),
         )
-        export_menu.add_command(label="Markdown（.md）", command=lambda: self._on_export_subjective("md"))
-        export_menu.add_command(label="可打印 HTML（.html）", command=lambda: self._on_export_subjective("html"))
-        export_menu.add_command(label="纯文本（.txt）", command=lambda: self._on_export_subjective("txt"))
-        self.subjective_export_btn.configure(menu=export_menu)
-        self.subjective_export_btn.pack(side="left", padx=(T.px(self, 8), 0))
+        self._subjective_export_menu.add_command(
+            label="Markdown（.md）", command=lambda: self._on_export_subjective("md")
+        )
+        self._subjective_export_menu.add_command(
+            label="可打印 HTML（.html）", command=lambda: self._on_export_subjective("html")
+        )
+        self._subjective_export_menu.add_command(
+            label="纯文本（.txt）", command=lambda: self._on_export_subjective("txt")
+        )
 
         # Mode cards -----------------------------------------------------
         modes_frame = tk.Frame(page, bg=T.BG)
@@ -216,15 +218,14 @@ class SubjectivePagesMixin:
             inner.pack(fill="both", expand=True, padx=T.px(self, 12), pady=T.px(self, 9))
             top = tk.Frame(inner, bg=T.SURFACE)
             top.pack(fill="x")
-            tk.Label(
+            make_badge(
                 top,
-                text=badge,
-                bg=T.PRIMARY_SOFT,
-                fg=T.PRIMARY_DARK,
-                font=T.font(self, 12, "bold"),
-                width=2,
-                padx=T.px(self, 4),
-                pady=T.px(self, 2),
+                badge,
+                T.PRIMARY_SOFT,
+                T.PRIMARY_DARK,
+                size=30,
+                radius=8,
+                font=T.font(self, 11, "bold"),
             ).pack(side="left")
             tk.Label(top, text=title, bg=T.SURFACE, fg=T.TEXT, font=T.font(self, 11, "bold")).pack(
                 side="left", padx=(T.px(self, 8), 0)
@@ -257,18 +258,20 @@ class SubjectivePagesMixin:
         head.grid(row=0, column=0, sticky="ew", padx=T.px(self, 12), pady=(T.px(self, 9), T.px(self, 3)))
         tabs = tk.Frame(head, bg=T.SURFACE)
         tabs.pack(side="left")
-        self.subjective_tab_buttons: dict[str, tk.Button] = {}
+        self.subjective_tab_buttons: dict[str, RoundedButton] = {}
         for scope, label in SUBJECTIVE_TABS:
-            button = tk.Button(
+            button = RoundedButton(
                 tabs,
                 text=label,
                 command=lambda value=scope: self._set_subjective_scope(value),
-                relief="flat",
-                bd=0,
-                highlightthickness=0,
+                bg=T.SURFACE,
+                fg=T.MUTED,
+                activebackground=T.HOVER_BG,
+                activeforeground=T.PRIMARY_DARK,
                 font=T.font(self, 10),
                 padx=T.px(self, 10),
                 pady=T.px(self, 5),
+                radius=8,
                 cursor="hand2",
             )
             button.pack(side="left", padx=(0, T.px(self, 4)))
@@ -660,6 +663,21 @@ class SubjectivePagesMixin:
     # ------------------------------------------------------------------
     # Export
     # ------------------------------------------------------------------
+
+    def _on_export_menu_click(self) -> None:
+        menu = getattr(self, "_subjective_export_menu", None)
+        button = getattr(self, "subjective_export_btn", None)
+        if menu is None or button is None:
+            return
+        try:
+            x = button.winfo_rootx()
+            y = button.winfo_rooty() + button.winfo_height() + 2
+            menu.tk_popup(x, y)
+        finally:
+            try:
+                menu.grab_release()
+            except Exception:
+                pass
 
     def _on_export_subjective(self, fmt: str) -> None:
         if fmt not in EXPORT_FORMATS:

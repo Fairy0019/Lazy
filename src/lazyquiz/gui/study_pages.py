@@ -33,7 +33,15 @@ from ..study import (
 from . import theme as T
 from .study_window import BankPreviewWindow, ResultWindow, ScrollArea, StudyWindow
 from .subjective_pages import SubjectivePagesMixin
-from .theme import bind_click, make_button, px
+from .theme import (
+    RoundedButton,
+    RoundedEntry,
+    RoundedSpinbox,
+    bind_click,
+    make_badge,
+    make_button,
+    px,
+)
 
 NAV_ITEMS = [
     ("home", "开始练习"),
@@ -90,22 +98,20 @@ class StudyPagesMixin(SubjectivePagesMixin):
 
         nav = tk.Frame(side, bg=T.SURFACE)
         nav.pack(fill="x", padx=px(self, 10), pady=(px(self, 8), 0))
-        self.nav_buttons: dict[str, tk.Button] = {}
+        self.nav_buttons: dict[str, RoundedButton] = {}
         for key, label in NAV_ITEMS:
-            button = tk.Button(
+            button = RoundedButton(
                 nav,
                 text=label,
                 anchor="w",
                 bg=T.SURFACE,
                 fg=T.TEXT,
-                activebackground=T.PRIMARY_SOFT,
+                activebackground=T.HOVER_BG,
                 activeforeground=T.PRIMARY_DARK,
-                relief="flat",
-                bd=0,
-                highlightthickness=0,
                 font=self._font(10),
                 padx=px(self, 12),
                 pady=px(self, 9),
+                radius=8,
                 cursor="hand2",
                 command=lambda page_key=key: self.show_page(page_key),
             )
@@ -123,7 +129,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         )
         footer.pack(side="bottom", fill="x", padx=px(self, 18), pady=px(self, 14))
 
-        self.theme_toggle_btn = tk.Button(
+        self.theme_toggle_btn = RoundedButton(
             side,
             text="切换到浅色模式" if T.is_dark() else "切换到深色模式",
             anchor="w",
@@ -131,12 +137,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
             fg=T.PRIMARY_DARK,
             activebackground=T.PRIMARY_SOFT,
             activeforeground=T.PRIMARY_DARK,
-            relief="flat",
-            bd=0,
-            highlightthickness=0,
             font=self._font(9),
             padx=px(self, 10),
             pady=px(self, 6),
+            radius=8,
             cursor="hand2",
             command=self._on_toggle_theme,
         )
@@ -213,9 +217,9 @@ class StudyPagesMixin(SubjectivePagesMixin):
     def _build_home_page(self) -> tk.Frame:
         page = tk.Frame(self.page_container, bg=T.BG)
         page.grid_columnconfigure(0, weight=1)
-        page.grid_rowconfigure(3, weight=1)
+        page.grid_rowconfigure(2, weight=1)
 
-        # --- Bank picker + current-bank summary -------------------------
+        # --- Bank picker (full width, no redundant summary card) --------
         bank_card = self._card(page)
         bank_card.grid(
             row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 8))
@@ -243,12 +247,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             takefocus=0,
         ).pack(side="right")
 
-        self.home_body_frame = tk.Frame(bank_card, bg=T.SURFACE)
-        self.home_body_frame.grid_columnconfigure(0, weight=1)
-        self.home_body_frame.grid_columnconfigure(1, weight=0)
-
-        self.home_bank_frame = tk.Frame(self.home_body_frame, bg=T.SURFACE)
-        self.home_bank_frame.grid(row=0, column=0, sticky="nsew")
+        self.home_bank_frame = tk.Frame(bank_card, bg=T.SURFACE)
         self.home_bank_frame.grid_rowconfigure(0, weight=1)
         self.home_bank_frame.grid_columnconfigure(0, weight=1)
         self.home_bank_tree = ttk.Treeview(
@@ -256,23 +255,23 @@ class StudyPagesMixin(SubjectivePagesMixin):
             columns=("name", "subject", "objective", "reference"),
             show="headings",
             selectmode="browse",
-            height=3,
+            height=2,
         )
         self.home_bank_tree.heading("name", text="题库名称", anchor="w")
         self.home_bank_tree.heading("subject", text="科目", anchor="w")
         self.home_bank_tree.heading("objective", text="客观题", anchor="center")
         self.home_bank_tree.heading("reference", text="对照卡", anchor="center")
         self.home_bank_tree.column(
-            "name", width=px(self, 360), minwidth=px(self, 190), anchor="w", stretch=True
+            "name", width=px(self, 430), minwidth=px(self, 220), anchor="w", stretch=True
         )
         self.home_bank_tree.column(
-            "subject", width=px(self, 130), minwidth=px(self, 80), anchor="w", stretch=False
+            "subject", width=px(self, 150), minwidth=px(self, 90), anchor="w", stretch=False
         )
         self.home_bank_tree.column(
-            "objective", width=px(self, 86), minwidth=px(self, 72), anchor="center", stretch=False
+            "objective", width=px(self, 100), minwidth=px(self, 80), anchor="center", stretch=False
         )
         self.home_bank_tree.column(
-            "reference", width=px(self, 86), minwidth=px(self, 72), anchor="center", stretch=False
+            "reference", width=px(self, 100), minwidth=px(self, 80), anchor="center", stretch=False
         )
         self.home_bank_tree.grid(row=0, column=0, sticky="nsew")
         home_scroll = ttk.Scrollbar(self.home_bank_frame, orient="vertical", command=self.home_bank_tree.yview)
@@ -280,67 +279,6 @@ class StudyPagesMixin(SubjectivePagesMixin):
         home_scroll.grid(row=0, column=1, sticky="ns")
         self.home_bank_tree.bind("<<TreeviewSelect>>", self._on_home_bank_select)
 
-        summary_wrap = tk.Frame(self.home_body_frame, bg=T.SURFACE)
-        summary_wrap.grid(row=0, column=1, sticky="ns", padx=(px(self, 12), 0))
-        summary = tk.Frame(
-            summary_wrap,
-            bg=T.HEADER_BG,
-            highlightbackground=T.BORDER,
-            highlightthickness=1,
-        )
-        summary.pack(fill="both", expand=True)
-        summary_pad = tk.Frame(summary, bg=T.HEADER_BG)
-        summary_pad.pack(fill="both", expand=True, padx=px(self, 14), pady=px(self, 11))
-        tk.Label(
-            summary_pad,
-            text="当前题库",
-            bg=T.HEADER_BG,
-            fg=T.MUTED,
-            font=self._font(8, "bold"),
-            anchor="w",
-        ).pack(anchor="w")
-        self.home_current_label = tk.Label(
-            summary_pad,
-            text="—",
-            bg=T.HEADER_BG,
-            fg=T.TEXT,
-            font=self._font(12, "bold"),
-            anchor="w",
-            justify="left",
-            wraplength=px(self, 205),
-        )
-        self.home_current_label.pack(anchor="w", pady=(px(self, 3), 0))
-        self.home_current_subject_label = tk.Label(
-            summary_pad,
-            text="",
-            bg=T.HEADER_BG,
-            fg=T.MUTED,
-            font=self._font(9),
-            anchor="w",
-        )
-        self.home_current_subject_label.pack(anchor="w", pady=(px(self, 1), px(self, 8)))
-        home_stats = tk.Frame(summary_pad, bg=T.HEADER_BG)
-        home_stats.pack(fill="x")
-        home_stats.grid_columnconfigure(0, weight=1)
-        home_stats.grid_columnconfigure(1, weight=1)
-        self.home_objective_value = tk.Label(
-            home_stats, text="—", bg=T.HEADER_BG, fg=T.TEXT, font=self._font(13, "bold")
-        )
-        self.home_objective_value.grid(row=0, column=0, sticky="w")
-        tk.Label(
-            home_stats, text="客观题", bg=T.HEADER_BG, fg=T.MUTED, font=self._font(8)
-        ).grid(row=1, column=0, sticky="w")
-        self.home_reference_value = tk.Label(
-            home_stats, text="—", bg=T.HEADER_BG, fg=T.TEXT, font=self._font(13, "bold")
-        )
-        self.home_reference_value.grid(
-            row=0, column=1, sticky="w", padx=(px(self, 18), 0)
-        )
-        tk.Label(
-            home_stats, text="对照卡片", bg=T.HEADER_BG, fg=T.MUTED, font=self._font(8)
-        ).grid(row=1, column=1, sticky="w", padx=(px(self, 18), 0))
-
-        # --- Empty state (no banks yet) ---------------------------------
         self.home_empty_frame = tk.Frame(bank_card, bg=T.SURFACE)
         tk.Label(
             self.home_empty_frame,
@@ -359,143 +297,133 @@ class StudyPagesMixin(SubjectivePagesMixin):
             side="left", padx=(px(self, 8), 0)
         )
 
-        # --- Mode section ------------------------------------------------
-        mode_head = tk.Frame(page, bg=T.BG)
-        mode_head.grid(
-            row=1, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 6), px(self, 4))
+        # --- Practice modes: one panel, two equal columns of rows -------
+        mode_card = self._card(page)
+        mode_card.grid(
+            row=1, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 4), px(self, 10))
         )
-        mode_title = tk.Frame(mode_head, bg=T.BG)
+        mode_inner = tk.Frame(mode_card, bg=T.SURFACE)
+        mode_inner.pack(fill="x", padx=px(self, 16), pady=px(self, 12))
+        mode_head = tk.Frame(mode_inner, bg=T.SURFACE)
+        mode_head.pack(fill="x")
+        mode_title = tk.Frame(mode_head, bg=T.SURFACE)
         mode_title.pack(side="left")
         tk.Label(
-            mode_title, text="选择练习模式", bg=T.BG, fg=T.TEXT, font=self._font(11, "bold")
+            mode_title, text="选择练习模式", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")
         ).pack(side="left")
         tk.Label(
-            mode_title, text="点一下卡片即可开始", bg=T.BG, fg=T.MUTED, font=self._font(9)
+            mode_title, text="点一下即可开始", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
         ).pack(side="left", padx=(px(self, 10), 0))
-        count_frame = tk.Frame(mode_head, bg=T.BG)
+        count_frame = tk.Frame(mode_head, bg=T.SURFACE)
         count_frame.pack(side="right")
-        tk.Label(count_frame, text="本次题量", bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(side="left")
+        tk.Label(count_frame, text="本次题量", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
         self.practice_count_var = tk.StringVar(value=str(self.settings.practice_count))
-        self.practice_count_spin = ttk.Spinbox(
+        self.practice_count_spin = RoundedSpinbox(
             count_frame, from_=0, to=9999, textvariable=self.practice_count_var, width=6, font=self._font(9)
         )
         self.practice_count_spin.pack(side="left", padx=(px(self, 6), px(self, 4)))
-        tk.Label(count_frame, text="0 = 全部", bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(side="left")
+        tk.Label(count_frame, text="0 = 全部", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
 
-        grid_frame = tk.Frame(page, bg=T.BG)
-        grid_frame.grid(row=2, column=0, sticky="ew", padx=px(self, 12), pady=(0, px(self, 4)))
-        for column in range(3):
-            grid_frame.grid_columnconfigure(column, weight=1, uniform="mode")
+        tk.Frame(mode_inner, bg=T.BORDER, height=1).pack(fill="x", pady=(px(self, 10), px(self, 4)))
+        grid_frame = tk.Frame(mode_inner, bg=T.SURFACE)
+        grid_frame.pack(fill="x")
+        grid_frame.grid_columnconfigure(0, weight=1, uniform="mode")
+        grid_frame.grid_columnconfigure(1, weight=0, minsize=1)
+        grid_frame.grid_columnconfigure(2, weight=1, uniform="mode")
+        tk.Frame(grid_frame, bg=T.BORDER, width=1).grid(
+            row=0, column=1, rowspan=3, sticky="ns", pady=px(self, 6)
+        )
         icon_colors = T.mode_icon_colors()
         for index, (key, title, desc, char) in enumerate(STUDY_MODE_CARDS):
             icon_bg, icon_fg = icon_colors[key]
-            card = self._make_mode_card(grid_frame, title, desc, char, icon_bg, icon_fg, key)
-            card.grid(row=index // 3, column=index % 3, sticky="ew", padx=px(self, 6), pady=px(self, 6))
+            column = 0 if index < 3 else 2
+            row = index % 3
+            cell = self._make_mode_row(grid_frame, title, desc, char, icon_bg, icon_fg, key)
+            cell.grid(row=row, column=column, sticky="ew")
 
+        tk.Frame(mode_inner, bg=T.BORDER, height=1).pack(fill="x", pady=(px(self, 4), px(self, 2)))
         tk.Label(
-            page,
-            text="提示：本页只练客观题（单选 / 多选 / 判断）；主观题、翻译、填空与对照卡片请到左侧「主观题」页学习。",
-            bg=T.BG,
+            mode_inner,
+            text="本页只练客观题（单选 / 多选 / 判断）；主观题、翻译、填空与对照卡片请到左侧「主观题」页学习。",
+            bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
             anchor="w",
-        ).grid(row=4, column=0, sticky="ew", padx=px(self, 20), pady=(px(self, 0), px(self, 12)))
+        ).pack(anchor="w", pady=(px(self, 6), 0))
         return page
 
-    def _make_mode_card(
+    def _make_mode_row(
         self, parent, title: str, desc: str, char: str, icon_bg: str, icon_fg: str, key: str
     ) -> tk.Frame:
-        card = tk.Frame(
-            parent,
-            bg=T.SURFACE,
-            highlightbackground=T.BORDER,
-            highlightthickness=1,
-            cursor="hand2",
-            height=px(self, 112),
-        )
-        card.grid_propagate(False)
-        inner = tk.Frame(card, bg=T.SURFACE)
-        inner.pack(fill="both", expand=True, padx=px(self, 16), pady=px(self, 14))
+        cell = tk.Frame(parent, bg=T.SURFACE, cursor="hand2", height=px(self, 62))
+        cell.grid_propagate(False)
+        inner = tk.Frame(cell, bg=T.SURFACE)
+        inner.pack(fill="both", expand=True, padx=px(self, 8), pady=px(self, 6))
 
-        icon = tk.Frame(inner, bg=icon_bg, width=px(self, 46), height=px(self, 46))
-        icon.pack(side="left", anchor="n")
-        icon.pack_propagate(False)
-        tk.Label(
-            icon, text=char, bg=icon_bg, fg=icon_fg, font=self._font(16, "bold")
-        ).pack(expand=True)
+        badge = make_badge(
+            inner,
+            char,
+            icon_bg,
+            icon_fg,
+            size=36,
+            radius=10,
+            font=self._font(13, "bold"),
+        )
+        badge.pack(side="left")
 
         arrow = tk.Label(
-            inner,
-            text="→",
-            bg=T.SURFACE,
-            fg=T.DISABLED,
-            font=self._font(14, "bold"),
+            inner, text="→", bg=T.SURFACE, fg=T.MUTED, font=self._font(12, "bold")
         )
-        arrow.pack(side="right", anchor="n", padx=(px(self, 6), 0), pady=px(self, 2))
+        arrow.pack(side="right", padx=(px(self, 6), px(self, 4)))
 
         text = tk.Frame(inner, bg=T.SURFACE)
-        text.pack(side="left", fill="both", expand=True, padx=(px(self, 12), 0))
+        text.pack(side="left", fill="both", expand=True, padx=(px(self, 10), 0))
+        title_label = tk.Label(
+            text, text=title, bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold"), anchor="w"
+        )
+        title_label.pack(anchor="w")
         tk.Label(
-            text, text=title, bg=T.SURFACE, fg=T.TEXT, font=self._font(12, "bold"), anchor="w"
-        ).pack(anchor="w")
-        desc_label = tk.Label(
             text,
             text=desc,
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
-            wraplength=px(self, 190),
-            justify="left",
             anchor="w",
-        )
-        desc_label.pack(anchor="w", pady=(px(self, 4), 0))
-
-        def on_resize(event) -> None:
-            try:
-                desc_label.configure(wraplength=max(px(self, 110), event.width - px(self, 112)))
-            except Exception:
-                pass
+            justify="left",
+        ).pack(anchor="w", pady=(px(self, 1), 0))
 
         def on_enter(_event=None) -> None:
-            try:
-                card.configure(highlightbackground=T.PRIMARY)
-                arrow.configure(fg=T.PRIMARY)
-            except Exception:
-                pass
+            title_label.configure(fg=T.PRIMARY)
+            arrow.configure(fg=T.PRIMARY)
 
         def on_leave(_event=None) -> None:
             try:
-                px_x, px_y = card.winfo_pointerxy()
-                left, top = card.winfo_rootx(), card.winfo_rooty()
+                px_x, px_y = cell.winfo_pointerxy()
+                left, top = cell.winfo_rootx(), cell.winfo_rooty()
                 if (
-                    left <= px_x < left + card.winfo_width()
-                    and top <= px_y < top + card.winfo_height()
+                    left <= px_x < left + cell.winfo_width()
+                    and top <= px_y < top + cell.winfo_height()
                 ):
                     return
-                card.configure(highlightbackground=T.BORDER)
-                arrow.configure(fg=T.DISABLED)
+                title_label.configure(fg=T.TEXT)
+                arrow.configure(fg=T.MUTED)
             except Exception:
                 pass
 
-        card.bind("<Configure>", on_resize)
-        hover_widgets = [card, inner, icon, arrow, text, *icon.winfo_children(), *text.winfo_children()]
+        hover_widgets = [
+            cell,
+            inner,
+            badge,
+            arrow,
+            text,
+            title_label,
+            *text.winfo_children(),
+        ]
         for widget in hover_widgets:
             widget.bind("<Enter>", on_enter, add="+")
             widget.bind("<Leave>", on_leave, add="+")
-        bind_click(card, lambda: self._home_start_mode(key))
-        return card
-
-    def _update_home_summary(self, bank: LoadedBank | None) -> None:
-        if bank is None:
-            self.home_current_label.configure(text="未选择题库")
-            self.home_current_subject_label.configure(text="")
-            self.home_objective_value.configure(text="—")
-            self.home_reference_value.configure(text="—")
-            return
-        self.home_current_label.configure(text=bank.name)
-        self.home_current_subject_label.configure(text=f"科目：{bank.subject or '未分类'}")
-        self.home_objective_value.configure(text=f"{bank.objective_count} 道")
-        self.home_reference_value.configure(text=f"{bank.reference_count} 张")
+        bind_click(cell, lambda: self._home_start_mode(key))
+        return cell
 
     def _refresh_home_page(self) -> None:
         self._reload_library()
@@ -514,22 +442,19 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 ),
             )
         if self.banks:
-            tree.configure(height=max(2, min(len(self.banks), 4)))
+            tree.configure(height=max(2, min(len(self.banks), 5)))
             self.home_empty_frame.pack_forget()
-            if not self.home_body_frame.winfo_manager():
-                self.home_body_frame.pack(fill="x", padx=px(self, 14), pady=(0, px(self, 14)))
+            if not self.home_bank_frame.winfo_manager():
+                self.home_bank_frame.pack(fill="x", padx=px(self, 12), pady=(0, px(self, 12)))
             selected = self.home_selected_bank_file
             if selected in tree.get_children():
                 tree.selection_set(selected)
                 tree.focus(selected)
                 tree.see(selected)
-            bank = self._bank_by_file(self.home_selected_bank_file)
-            self._update_home_summary(bank)
         else:
-            self.home_body_frame.pack_forget()
+            self.home_bank_frame.pack_forget()
             if not self.home_empty_frame.winfo_manager():
                 self.home_empty_frame.pack(fill="x", padx=px(self, 16), pady=(0, px(self, 14)))
-            self._update_home_summary(None)
         self.practice_count_var.set(str(self.settings.practice_count))
 
     def _on_home_bank_select(self, _event=None) -> None:
@@ -537,8 +462,6 @@ class StudyPagesMixin(SubjectivePagesMixin):
         if not selection:
             return
         self.home_selected_bank_file = selection[0]
-        bank = self._bank_by_file(self.home_selected_bank_file)
-        self._update_home_summary(bank)
 
     def _read_practice_count(self) -> int:
         try:
@@ -734,7 +657,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             anchor="w", pady=(px(self, 12), px(self, 2))
         )
         self.exam_count_var = tk.StringVar(value=str(self.settings.exam_count))
-        self.exam_count_spin = ttk.Spinbox(
+        self.exam_count_spin = RoundedSpinbox(
             inner, from_=1, to=9999, textvariable=self.exam_count_var, width=8, font=self._font(10)
         )
         self.exam_count_spin.pack(anchor="w")
@@ -743,7 +666,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             anchor="w", pady=(px(self, 12), px(self, 2))
         )
         self.exam_minutes_var = tk.StringVar(value=str(self.settings.exam_minutes))
-        self.exam_minutes_spin = ttk.Spinbox(
+        self.exam_minutes_spin = RoundedSpinbox(
             inner, from_=0, to=600, textvariable=self.exam_minutes_var, width=8, font=self._font(10)
         )
         self.exam_minutes_spin.pack(anchor="w")
@@ -1342,7 +1265,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             tk.Label(parent, text=label, bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w", width=14).grid(
                 row=row, column=0, sticky="w", pady=px(self, 4)
             )
-            entry = ttk.Entry(parent, textvariable=var, font=self._font(10), show=show or "")
+            entry = RoundedEntry(parent, textvariable=var, font=self._font(10), show=show or "")
             entry.grid(row=row, column=1, sticky="ew", pady=px(self, 4))
             if browse is not None:
                 make_button(parent, "浏览…", browse, kind="secondary", size=8).grid(
@@ -1468,7 +1391,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.subjective_intervals_var = tk.StringVar(
             value=format_intervals(self.settings.subjective_intervals)
         )
-        self.subjective_intervals_entry = ttk.Entry(
+        self.subjective_intervals_entry = RoundedEntry(
             intervals_row, textvariable=self.subjective_intervals_var, width=26, font=self._font(10)
         )
         self.subjective_intervals_entry.pack(side="left", padx=(px(self, 8), px(self, 8)))

@@ -10,7 +10,7 @@ from typing import Any
 from .diagnostics import Issue
 
 SCHEMA_VERSION = "1.0"
-GENERATOR = "lazyquiz 0.7.2"
+GENERATOR = "lazyquiz 0.7.3"
 OBJECTIVE_TYPES = ("single", "multiple", "judge")
 # Reference-answer cards: no automatic grading; show / recall / self-assess.
 # "reference" is the generic catch-all for future direct-compare types

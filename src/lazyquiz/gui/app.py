@@ -37,7 +37,7 @@ from ..storage import example_path, resolve_data_dir, safe_filename
 from . import theme as T
 from .study_pages import StudyPagesMixin
 from .study_window import ScrollArea
-from .theme import apply_icon
+from .theme import RoundedCombobox, RoundedEntry, apply_icon, make_button, make_card
 
 TYPE_FILTERS = {
     "全部题型": None,
@@ -245,6 +245,53 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             lightcolor=[("focus", T.PRIMARY)],
             arrowcolor=[("disabled", T.DISABLED)],
         )
+        # Flat embedded controls used inside RoundedSpinbox / RoundedCombobox:
+        # the rounded input draws its own border/background, so the inner ttk
+        # widget must not paint a square field border of its own.
+        style.configure(
+            "Flat.TSpinbox",
+            fieldbackground=T.INPUT_BG,
+            foreground=T.TEXT,
+            background=T.INPUT_BG,
+            arrowcolor=T.MUTED,
+            bordercolor=T.INPUT_BG,
+            lightcolor=T.INPUT_BG,
+            darkcolor=T.INPUT_BG,
+            borderwidth=0,
+            relief="flat",
+            padding=(0, 0),
+        )
+        style.map(
+            "Flat.TSpinbox",
+            fieldbackground=[("readonly", T.INPUT_BG), ("disabled", T.INPUT_BG)],
+            foreground=[("disabled", T.DISABLED)],
+            arrowcolor=[("disabled", T.DISABLED)],
+            bordercolor=[("focus", T.INPUT_BG)],
+            lightcolor=[("focus", T.INPUT_BG)],
+            darkcolor=[("focus", T.INPUT_BG)],
+        )
+        style.configure(
+            "Flat.TCombobox",
+            fieldbackground=T.INPUT_BG,
+            background=T.INPUT_BG,
+            foreground=T.TEXT,
+            arrowcolor=T.MUTED,
+            bordercolor=T.INPUT_BG,
+            lightcolor=T.INPUT_BG,
+            darkcolor=T.INPUT_BG,
+            borderwidth=0,
+            relief="flat",
+            padding=(0, 0),
+        )
+        style.map(
+            "Flat.TCombobox",
+            fieldbackground=[("readonly", T.INPUT_BG), ("disabled", T.INPUT_BG)],
+            foreground=[("readonly", T.TEXT), ("disabled", T.DISABLED)],
+            arrowcolor=[("disabled", T.DISABLED)],
+            bordercolor=[("focus", T.INPUT_BG)],
+            lightcolor=[("focus", T.INPUT_BG)],
+            darkcolor=[("focus", T.INPUT_BG)],
+        )
         # ttk.Combobox opens a plain Tk listbox; keep its colours in sync too.
         for pattern, value in (
             ("*TCombobox*Listbox.background", T.SURFACE),
@@ -331,57 +378,11 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         kind: str = "secondary",
         size: int = 10,
         **kwargs,
-    ) -> tk.Button:
-        presets = {
-            "primary": (T.PRIMARY, T.ON_PRIMARY, T.PRIMARY_HOVER, ""),
-            "secondary": (T.SURFACE, T.TEXT, T.HOVER_BG, T.BORDER),
-            "ghost": (T.SURFACE, T.PRIMARY_DARK, T.PRIMARY_SOFT, ""),
-            "danger": (T.DANGER_SOFT, T.DANGER, T.DANGER_SOFT, ""),
-        }
-        bg, fg, hover, border = presets[kind]
-        pad_x = self._px(14 if size >= 10 else 9)
-        pad_y = self._px(7 if size >= 10 else 4)
-        button = tk.Button(
-            parent,
-            text=text,
-            command=command,
-            bg=bg,
-            fg=fg,
-            activebackground=hover,
-            activeforeground=fg,
-            disabledforeground=T.DISABLED,
-            relief="flat",
-            bd=0,
-            highlightthickness=1 if border else 0,
-            highlightbackground=border or bg,
-            highlightcolor=border or bg,
-            font=self._font(size, "bold" if kind == "primary" else "normal"),
-            padx=pad_x,
-            pady=pad_y,
-            cursor="hand2",
-            **kwargs,
-        )
+    ):
+        return make_button(parent, text, command, kind=kind, size=size, **kwargs)
 
-        def enter(_event=None):
-            if str(button.cget("state")) != "disabled":
-                button.configure(bg=hover)
-
-        def leave(_event=None):
-            if str(button.cget("state")) != "disabled":
-                button.configure(bg=bg)
-
-        button.bind("<Enter>", enter, add="+")
-        button.bind("<Leave>", leave, add="+")
-        return button
-
-    def _card(self, parent) -> tk.Frame:
-        return tk.Frame(
-            parent,
-            bg=T.SURFACE,
-            highlightbackground=T.BORDER,
-            highlightthickness=1,
-            bd=0,
-        )
+    def _card(self, parent):
+        return make_card(parent)
 
     # -- UI construction ---------------------------------------------------
 
@@ -553,7 +554,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         ).pack(side="left")
         self.name_var = tk.StringVar(value="")
         self.name_var.trace_add("write", self._on_name_changed)
-        self.name_entry = ttk.Entry(name_row, textvariable=self.name_var, font=self._font(10))
+        self.name_entry = RoundedEntry(name_row, textvariable=self.name_var, font=self._font(10))
         self.name_entry.pack(side="left", fill="x", expand=True)
 
         stats_row = tk.Frame(inner, bg=T.SURFACE)
@@ -644,11 +645,11 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         )
         self.search_var = tk.StringVar(value="")
         self.search_var.trace_add("write", self._on_filter_changed)
-        self.search_entry = ttk.Entry(filters, textvariable=self.search_var, font=self._font(9))
+        self.search_entry = RoundedEntry(filters, textvariable=self.search_var, font=self._font(9))
         self.search_entry.grid(row=0, column=1, sticky="ew")
         self.type_filter_var = tk.StringVar(value="全部题型")
         self.type_filter_var.trace_add("write", self._on_filter_changed)
-        self.type_combo = ttk.Combobox(
+        self.type_combo = RoundedCombobox(
             filters,
             textvariable=self.type_filter_var,
             values=list(TYPE_FILTERS.keys()),
@@ -812,7 +813,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         )
         self.chapter_var = tk.StringVar(value="")
         self.chapter_var.trace_add("write", self._on_chapter_changed)
-        self.chapter_entry = ttk.Entry(meta, textvariable=self.chapter_var, font=self._font(10))
+        self.chapter_entry = RoundedEntry(meta, textvariable=self.chapter_var, font=self._font(10))
         self.chapter_entry.pack(side="left", fill="x", expand=True)
 
         # Row 3-4: stem -------------------------------------------------
@@ -1489,7 +1490,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 "write",
                 lambda *_args, idx=index, var=text_var: self._on_option_text_changed(idx, var.get()),
             )
-            entry = ttk.Entry(row, textvariable=text_var, font=self._font(10))
+            entry = RoundedEntry(row, textvariable=text_var, font=self._font(10))
             entry.pack(side="left", fill="x", expand=True)
             delete_btn = self._button(
                 row,
@@ -1523,7 +1524,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         ).pack(side="left")
         self.category_var = tk.StringVar(value=question.category)
         self.category_var.trace_add("write", self._on_reference_category_changed)
-        ttk.Entry(category_row, textvariable=self.category_var, font=self._font(10)).pack(
+        RoundedEntry(category_row, textvariable=self.category_var, font=self._font(10)).pack(
             side="left", fill="x", expand=True
         )
         tk.Label(
@@ -1669,7 +1670,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 lambda *_args, idx=point_index, var=keyword_var: self._on_reference_keywords_changed(idx, var),
             )
             self._keyword_vars.append(keyword_var)
-            ttk.Entry(keyword_row, textvariable=keyword_var, font=self._font(9)).grid(
+            RoundedEntry(keyword_row, textvariable=keyword_var, font=self._font(9)).grid(
                 row=0, column=1, sticky="ew"
             )
 
