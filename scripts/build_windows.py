@@ -133,6 +133,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Build the LazyQuiz Windows package.")
     parser.add_argument("--no-ocr", action="store_true", help="build without the optional OCR component")
     parser.add_argument("--skip-zip", action="store_true", help="do not create the zip archive")
+    parser.add_argument(
+        "--keep-build",
+        action="store_true",
+        help="keep the intermediate PyInstaller build/ directory (removed by default after success)",
+    )
     args = parser.parse_args()
     exe_dir = build(include_ocr=not args.no_ocr)
     size_mb = sum(p.stat().st_size for p in exe_dir.rglob("*") if p.is_file()) / (1024 * 1024)
@@ -140,6 +145,21 @@ def main() -> int:
     if not args.skip_zip:
         zip_path = make_zip(exe_dir)
         print(f"Created {zip_path} ({zip_path.stat().st_size / (1024 * 1024):.1f} MB)")
+
+    # The PyInstaller work/build directory contains an intermediate exe stub
+    # without its runtime; remove it so nobody mistakes it for the real app.
+    if not args.keep_build and BUILD.exists():
+        try:
+            shutil.rmtree(BUILD)
+            print("Removed intermediate build/ directory.")
+        except OSError as exc:
+            print(f"Warning: could not remove {BUILD}: {exc}")
+
+    print("")
+    print("可运行程序（请从这里启动，不要运行 build 目录里的中间文件）：")
+    print(f"  {exe_dir / (APP_NAME + '.exe')}")
+    if not args.skip_zip:
+        print(f"分发给同学的压缩包：{DIST / f'{APP_NAME}-v{_version()}-windows-x64.zip'}")
     return 0
 
 
