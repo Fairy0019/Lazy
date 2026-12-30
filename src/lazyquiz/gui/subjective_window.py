@@ -392,20 +392,6 @@ class SubjectiveCardWindow(tk.Toplevel):
                     radio.configure(state="disabled")
             self._render_answer()
         self._update_footer()
-        self._after_load_focus()
-
-    def _after_load_focus(self) -> None:
-        try:
-            if (
-                self.mode != "browse"
-                and self.index not in self.ratings
-                and self.input_var.get() == "keyboard"
-            ):
-                self.answer_input.focus_set()
-            else:
-                self.focus_set()
-        except Exception:
-            pass
 
     def _update_meta(self) -> None:
         question = self._current()
@@ -455,7 +441,6 @@ class SubjectiveCardWindow(tk.Toplevel):
         if self.revealed:
             return
         self._apply_input_mode()
-        self._after_load_focus()
 
     def _on_hints_changed(self) -> None:
         if self.revealed:
@@ -695,7 +680,6 @@ class SubjectiveCardWindow(tk.Toplevel):
             self._coverage = None
         self._render_answer()
         self._update_footer()
-        self.focus_set()
 
     def _rate(self, rating: str) -> None:
         if self.mode == "browse" or not self.revealed:
@@ -728,7 +712,6 @@ class SubjectiveCardWindow(tk.Toplevel):
         else:
             self._update_meta()
             self._update_footer()
-            self._after_load_focus()
 
     def _prev(self) -> None:
         if self.index > 0:

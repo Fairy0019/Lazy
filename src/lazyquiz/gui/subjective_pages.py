@@ -742,10 +742,13 @@ class SubjectivePagesMixin:
                         "提示", "已有一个主观题窗口正在运行，请先完成或关闭它。", parent=self
                     )
                     existing.lift()
-                    existing.focus_force()
                     return
             except Exception:
                 pass
+        try:
+            self.focus_set()
+        except Exception:
+            pass
         self._subjective_window = SubjectiveCardWindow(
             self,
             questions=items,

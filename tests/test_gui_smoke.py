@@ -134,6 +134,9 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert attempts[0]["mode"] == "quick"
         assert attempts[0]["total"] == 2 and attempts[0]["correct"] == 2
         assert app._result_window is not None and app._result_window.winfo_exists()
+        # Ending practice must not auto-select / jump the selection cursor to row 0.
+        assert app._result_window.tree.selection() == ()
+        assert "点击上方任意题目查看详情" in app._result_window.detail.get("1.0", "end-1c")
         app._result_window.destroy()
 
         # Wrong book stays empty after a perfect practice; history page lists it.

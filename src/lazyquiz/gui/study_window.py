@@ -231,15 +231,12 @@ class ResultWindow(tk.Toplevel):
                     display_answer(qtype, item.get("answer", [])),
                 ),
             )
+        # Never auto-select / focus the first row: opening the result window
+        # must not make the selection cursor jump.  The user clicks a row.
         if self.items:
-            self.tree.selection_set("0")
-            self.tree.focus("0")
+            _set_readonly(self.detail, "点击上方任意题目查看详情。")
         else:
             _set_readonly(self.detail, "本次没有已提交的作答。")
-        try:
-            self.grab_set()
-        except Exception:
-            pass
 
     def _on_select(self, _event=None) -> None:
         selection = self.tree.selection()
@@ -346,10 +343,7 @@ class BankPreviewWindow(tk.Toplevel):
                     answer_text,
                 ),
             )
-        try:
-            self.grab_set()
-        except Exception:
-            pass
+        # No grab_set(): opening the preview should not steal keyboard focus.
 
     def _on_select(self, _event=None) -> None:
         selection = self.tree.selection()

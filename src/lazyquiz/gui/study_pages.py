@@ -527,10 +527,16 @@ class StudyPagesMixin(SubjectivePagesMixin):
             messagebox.showinfo("提示", "已有一个练习窗口正在运行，请先完成或关闭它。", parent=self)
             try:
                 existing.lift()
-                existing.focus_force()
             except Exception:
                 pass
             return
+        # Clear any caret/focus in the main window before opening the popup so
+        # closing the practice window never makes a text cursor jump back into
+        # a previously focused input.
+        try:
+            self.focus_set()
+        except Exception:
+            pass
         self._study_window = StudyWindow(
             self,
             questions=questions,
@@ -542,6 +548,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
         )
 
     def _on_study_finished(self, items: list[dict], meta: dict) -> None:
+        try:
+            self.focus_set()
+        except Exception:
+            pass
         mode = meta.get("mode", "quick")
         record_mode = meta.get("record_mode", mode)
         if not items:
