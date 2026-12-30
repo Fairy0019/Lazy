@@ -22,6 +22,14 @@ def test_apply_theme_switches_palette_globals():
         theme.apply_theme("light")
 
 
+def test_colorref_converts_rgb_to_windows_order():
+    # COLORREF is 0x00BBGGRR (blue high byte, red low byte).
+    assert theme._colorref("#171b22") == 0x221B17
+    assert theme._colorref("#ffffff") == 0xFFFFFF
+    assert theme._colorref("bad") == 0
+    assert theme._colorref(None) == 0
+
+
 def test_palettes_have_the_same_tokens_and_icon_colors_differ():
     assert set(theme.LIGHT) == set(theme.DARK)
     try:

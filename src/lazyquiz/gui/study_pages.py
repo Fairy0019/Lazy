@@ -226,14 +226,28 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.home_bank_frame = tk.Frame(bank_card, bg=T.SURFACE)
         self.home_bank_frame.pack(fill="x", padx=px(self, 12), pady=(0, px(self, 10)))
         self.home_bank_tree = ttk.Treeview(
-            self.home_bank_frame, columns=("name", "subject", "count"), show="headings", selectmode="browse", height=4
+            self.home_bank_frame,
+            columns=("name", "subject", "objective", "reference"),
+            show="headings",
+            selectmode="browse",
+            height=2,
         )
         self.home_bank_tree.heading("name", text="题库名称", anchor="w")
         self.home_bank_tree.heading("subject", text="科目", anchor="w")
-        self.home_bank_tree.heading("count", text="题目数", anchor="center")
-        self.home_bank_tree.column("name", width=px(self, 360), anchor="w", stretch=True)
-        self.home_bank_tree.column("subject", width=px(self, 180), anchor="w", stretch=False)
-        self.home_bank_tree.column("count", width=px(self, 80), anchor="center", stretch=False)
+        self.home_bank_tree.heading("objective", text="客观题", anchor="center")
+        self.home_bank_tree.heading("reference", text="对照卡", anchor="center")
+        self.home_bank_tree.column(
+            "name", width=px(self, 380), minwidth=px(self, 220), anchor="w", stretch=True
+        )
+        self.home_bank_tree.column(
+            "subject", width=px(self, 150), minwidth=px(self, 90), anchor="w", stretch=False
+        )
+        self.home_bank_tree.column(
+            "objective", width=px(self, 96), minwidth=px(self, 80), anchor="center", stretch=False
+        )
+        self.home_bank_tree.column(
+            "reference", width=px(self, 96), minwidth=px(self, 80), anchor="center", stretch=False
+        )
         home_scroll = ttk.Scrollbar(self.home_bank_frame, orient="vertical", command=self.home_bank_tree.yview)
         self.home_bank_tree.configure(yscrollcommand=home_scroll.set)
         self.home_bank_tree.pack(side="left", fill="x", expand=True)
@@ -320,6 +334,14 @@ class StudyPagesMixin(SubjectivePagesMixin):
         bind_click(card, lambda: self._home_start_mode(key))
         return card
 
+    def _home_bank_summary(self, bank: LoadedBank | None) -> str:
+        if bank is None:
+            return ""
+        text = f"当前：{bank.name}（客观 {bank.objective_count} 道"
+        if bank.reference_count:
+            text += f" · 对照 {bank.reference_count} 张"
+        return text + "）"
+
     def _refresh_home_page(self) -> None:
         self._reload_library()
         tree = self.home_bank_tree
@@ -332,11 +354,12 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 values=(
                     bank.name,
                     bank.subject or "未分类",
-                    f"{bank.objective_count} 客观"
-                    + (f" + {bank.reference_count} 对照" if bank.reference_count else ""),
+                    f"{bank.objective_count} 道",
+                    f"{bank.reference_count} 张",
                 ),
             )
         if self.banks:
+            tree.configure(height=max(1, min(len(self.banks), 5)))
             self.home_empty_frame.pack_forget()
             self.home_bank_frame.pack(fill="x", padx=px(self, 12), pady=(0, px(self, 10)))
             selected = self.home_selected_bank_file
@@ -345,7 +368,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 tree.focus(selected)
                 tree.see(selected)
             bank = self._bank_by_file(self.home_selected_bank_file)
-            self.home_current_label.configure(text=f"当前：{bank.name}" if bank else "")
+            self.home_current_label.configure(text=self._home_bank_summary(bank))
         else:
             self.home_bank_frame.pack_forget()
             self.home_empty_frame.pack(fill="x", padx=px(self, 16), pady=(0, px(self, 14)))
@@ -358,7 +381,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             return
         self.home_selected_bank_file = selection[0]
         bank = self._bank_by_file(self.home_selected_bank_file)
-        self.home_current_label.configure(text=f"当前：{bank.name}" if bank else "")
+        self.home_current_label.configure(text=self._home_bank_summary(bank))
 
     def _read_practice_count(self) -> int:
         try:
@@ -1419,6 +1442,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self._persist_settings()
         T.apply_theme(mode)
         self._rebuild_ui_for_theme()
+        T.apply_titlebar_theme(self)
+        for child in self.winfo_children():
+            if isinstance(child, tk.Toplevel):
+                T.apply_titlebar_theme(child)
         return True
 
     def _refresh_theme_controls(self) -> None:

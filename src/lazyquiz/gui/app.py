@@ -227,6 +227,36 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         )
         style.map("TEntry", bordercolor=[("focus", T.PRIMARY)], lightcolor=[("focus", T.PRIMARY)])
         style.configure(
+            "TSpinbox",
+            fieldbackground=T.SURFACE,
+            foreground=T.TEXT,
+            background=T.SURFACE,
+            arrowcolor=T.MUTED,
+            bordercolor=T.BORDER,
+            lightcolor=T.BORDER,
+            darkcolor=T.BORDER,
+            padding=(self._px(5), self._px(3)),
+        )
+        style.map(
+            "TSpinbox",
+            fieldbackground=[("readonly", T.SURFACE)],
+            foreground=[("readonly", T.TEXT)],
+            bordercolor=[("focus", T.PRIMARY)],
+            lightcolor=[("focus", T.PRIMARY)],
+            arrowcolor=[("disabled", T.DISABLED)],
+        )
+        # ttk.Combobox opens a plain Tk listbox; keep its colours in sync too.
+        for pattern, value in (
+            ("*TCombobox*Listbox.background", T.SURFACE),
+            ("*TCombobox*Listbox.foreground", T.TEXT),
+            ("*TCombobox*Listbox.selectBackground", T.PRIMARY_SOFT),
+            ("*TCombobox*Listbox.selectForeground", T.PRIMARY_DARK),
+        ):
+            try:
+                self.option_add(pattern, value)
+            except Exception:
+                pass
+        style.configure(
             "TCombobox",
             fieldbackground=T.SURFACE,
             background=T.SURFACE,
@@ -266,6 +296,12 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             foreground=[("selected", T.TEXT)],
         )
         style.map("Treeview.Heading", background=[("active", T.HEADER_BG)])
+        # The clam theme wraps Treeview in a 1px light field border; drop it
+        # so dark mode tables do not show a bright outline inside cards.
+        try:
+            style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        except Exception:
+            pass
         style.configure(
             "Vertical.TScrollbar",
             background=T.SCROLL_BG,

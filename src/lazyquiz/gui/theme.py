@@ -7,6 +7,7 @@ the values, so switching themes at runtime changes every new widget.
 
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 from tkinter import font as tkfont
 
@@ -216,6 +217,67 @@ def bind_click(widget: tk.Misc, command) -> None:
         bind_click(child, command)
 
 
+def _colorref(hex_color: str) -> int:
+    """Convert ``#rrggbb`` to Windows COLORREF (0x00bbggrr)."""
+
+    value = str(hex_color or "").lstrip("#")
+    if len(value) != 6:
+        return 0
+    try:
+        red = int(value[0:2], 16)
+        green = int(value[2:4], 16)
+        blue = int(value[4:6], 16)
+    except ValueError:
+        return 0
+    return red | (green << 8) | (blue << 16)
+
+
+def apply_titlebar_theme(window: tk.Misc) -> None:
+    """Match the native Windows title bar / window border to the active theme.
+
+    By default Windows keeps a white title bar and light border even when the
+    Tk client area uses the dark palette.  DWM's immersive dark-mode attribute
+    (20, falling back to 19 on older Windows 10 builds) fixes that.  Windows 11
+    additionally accepts border / caption colour attributes; failures on older
+    builds are ignored so this stays a harmless enhancement.
+    """
+
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        window.update_idletasks()
+        hwnd = int(window.winfo_id())
+        user32 = ctypes.windll.user32
+        parent = int(user32.GetParent(hwnd) or 0)
+        if parent:
+            hwnd = parent
+        dark = 1 if is_dark() else 0
+        dwmapi = ctypes.windll.dwmapi
+        flag = ctypes.c_int(dark)
+        for attribute in (20, 19):
+            try:
+                if dwmapi.DwmSetWindowAttribute(
+                    hwnd, attribute, ctypes.byref(flag), ctypes.sizeof(flag)
+                ) == 0:
+                    break
+            except Exception:
+                continue
+        # Windows 11: remove the light 1px outer frame / make the caption blend
+        # with the app header.  Unsupported attributes just return an error.
+        for attribute, color in ((34, BORDER), (35, SURFACE), (36, TEXT)):
+            try:
+                color_value = ctypes.c_int(_colorref(color))
+                dwmapi.DwmSetWindowAttribute(
+                    hwnd, attribute, ctypes.byref(color_value), ctypes.sizeof(color_value)
+                )
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
 def apply_icon(window: tk.Misc) -> None:
     """Set the window icon when the bundled .ico is available."""
 
@@ -227,6 +289,7 @@ def apply_icon(window: tk.Misc) -> None:
             window.iconbitmap(default=str(path))
     except Exception:
         pass
+    apply_titlebar_theme(window)
 
 
 def enable_dpi_awareness() -> None:
