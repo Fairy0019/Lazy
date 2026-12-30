@@ -1,0 +1,85 @@
+name: Publish Agent model parts
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the split Qwen3-8B model parts to (e.g. v1.0.3)"
+        required: true
+        default: "v1.0.3"
+
+permissions:
+  contents: write
+
+jobs:
+  publish-model-parts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+
+      - name: Download and split Qwen3-8B Q4_K_M into <2GB parts
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import urllib.request
+
+          url = "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf"
+          expected_sha = "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+          expected_size = 5027783488
+          part_size = 1_700_000_000
+          os.makedirs("parts", exist_ok=True)
+          request = urllib.request.Request(url, headers={"User-Agent": "LazyQuiz-release-builder"})
+          hasher = hashlib.sha256()
+          total = 0
+          written_in_part = 0
+          part_index = 1
+          out = None
+          with urllib.request.urlopen(request, timeout=300) as response:
+              print("HTTP", response.status, response.geturl()[:120], flush=True)
+              while True:
+                  chunk = response.read(8 * 1024 * 1024)
+                  if not chunk:
+                      break
+                  hasher.update(chunk)
+                  total += len(chunk)
+                  pos = 0
+                  while pos < len(chunk):
+                      if out is None:
+                          name = f"parts/Qwen3-8B-Q4_K_M.gguf.part{part_index:03d}"
+                          out = open(name, "wb")
+                          print("writing", name, flush=True)
+                      take = min(len(chunk) - pos, part_size - written_in_part)
+                      out.write(chunk[pos:pos + take])
+                      pos += take
+                      written_in_part += take
+                      if written_in_part >= part_size:
+                          out.close()
+                          out = None
+                          part_index += 1
+                          written_in_part = 0
+                  if total % (512 * 1024 * 1024) < len(chunk):
+                      print(f"downloaded {total / 1048576:.0f} MB", flush=True)
+          if out is not None:
+              out.close()
+          digest = hasher.hexdigest()
+          print("total bytes", total, "sha256", digest, flush=True)
+          if total != expected_size or digest != expected_sha:
+              raise SystemExit("model size/checksum mismatch")
+          PY
+          ls -lh parts
+
+      - name: Upload model parts to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          for f in parts/*; do
+            echo "uploading $f"
+            gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY" --clobber
+          done
