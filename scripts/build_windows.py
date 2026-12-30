@@ -44,7 +44,6 @@ def _add_data(source: Path, target: str) -> list[str]:
 
 
 def build(include_ocr: bool = True) -> Path:
-    version = _version()
     exe_dir = DIST / APP_NAME
     if exe_dir.exists():
         shutil.rmtree(exe_dir)
