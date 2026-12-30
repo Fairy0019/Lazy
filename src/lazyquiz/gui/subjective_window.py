@@ -7,6 +7,12 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
+from ..auto_grade import (
+    format_numeric_expected,
+    grade_cloze,
+    grade_numeric,
+    numeric_is_configured,
+)
 from ..cards import (
     RATING_LABELS,
     RATING_ORDER,
@@ -18,7 +24,7 @@ from ..cards import (
 from ..reference import coverage_for_points
 from . import theme as T
 from .study_window import ScrollArea, fit_window
-from .theme import apply_icon, make_button, make_card
+from .theme import RoundedEntry, apply_icon, make_button, make_card
 
 MODE_TITLES = {
     "browse": "A · 浏览背诵",
@@ -69,6 +75,12 @@ class SubjectiveCardWindow(tk.Toplevel):
         self._typed_text: str | None = None
         self._coverage: list[dict] | None = None
         self._wrap_labels: list[tk.Label] = []
+        self._cloze_results: dict[int, list[dict]] = {}
+        self._numeric_results: dict[int, dict] = {}
+        self._cloze_entries: list[RoundedEntry] = []
+        self._numeric_entry: RoundedEntry | None = None
+        self._cloze_result: list[dict] | None = None
+        self._numeric_result: dict | None = None
 
         self.configure(bg=T.BG)
         self.title(title or MODE_TITLES[self.mode])
@@ -279,6 +291,12 @@ class SubjectiveCardWindow(tk.Toplevel):
         input_scroll.grid(row=0, column=1, sticky="ns")
         self.keyboard_frame.grid_remove()
 
+        # Dedicated auto-graded inputs (configured cloze / numeric cards) --
+        self.cloze_frame = tk.Frame(self.input_frame, bg=T.BG)
+        self.cloze_frame.grid(row=0, column=0, sticky="ew")
+        self.cloze_frame.grid_columnconfigure(0, weight=1)
+        self.cloze_frame.grid_remove()
+
         # Answer area (scrollable) ---------------------------------------
         self.answer_scroll = ScrollArea(self, bg=T.BG)
         self.answer_scroll.grid(row=4, column=0, sticky="nsew", padx=T.px(self, 20), pady=(T.px(self, 4), T.px(self, 6)))
@@ -362,6 +380,101 @@ class SubjectiveCardWindow(tk.Toplevel):
     def _current(self) -> dict:
         return self.questions[self.index]
 
+    @staticmethod
+    def _cloze_blanks(question: dict) -> list[dict]:
+        if question.get("type") != "cloze":
+            return []
+        blanks: list[dict] = []
+        for blank in question.get("blanks") or []:
+            if not isinstance(blank, dict):
+                continue
+            answers = [str(a).strip() for a in blank.get("answers") or [] if str(a).strip()]
+            if answers:
+                blanks.append(
+                    {"answers": answers, "case_sensitive": bool(blank.get("case_sensitive"))}
+                )
+        return blanks
+
+    def _has_auto_input(self, question: dict) -> bool:
+        if self._cloze_blanks(question):
+            return True
+        return question.get("type") == "numeric" and numeric_is_configured(question)
+
+    def _build_auto_inputs(self, question: dict) -> None:
+        for child in self.cloze_frame.winfo_children():
+            child.destroy()
+        self._cloze_entries = []
+        self._numeric_entry = None
+        blanks = self._cloze_blanks(question)
+        if blanks:
+            tk.Label(
+                self.cloze_frame,
+                text="逐空作答（键盘）：填写每个空，揭晓后自动逐空批改（大小写 / 首尾标点 / 多余空格不敏感）",
+                bg=T.BG,
+                fg=T.MUTED,
+                font=T.font(self, 9),
+                anchor="w",
+            ).grid(row=0, column=0, sticky="w", pady=(0, T.px(self, 4)))
+            for idx in range(len(blanks)):
+                row = tk.Frame(self.cloze_frame, bg=T.BG)
+                row.grid(row=idx + 1, column=0, sticky="ew", pady=T.px(self, 2))
+                row.grid_columnconfigure(1, weight=1)
+                tk.Label(
+                    row,
+                    text=f"第 {idx + 1} 空",
+                    bg=T.BG,
+                    fg=T.TEXT,
+                    font=T.font(self, 9, "bold"),
+                    width=7,
+                    anchor="w",
+                ).grid(row=0, column=0, sticky="w")
+                entry = RoundedEntry(row, width=24, font=T.font(self, 10))
+                entry.grid(row=0, column=1, sticky="ew")
+                self._cloze_entries.append(entry)
+            return
+        if question.get("type") == "numeric" and numeric_is_configured(question):
+            tolerance = float(question.get("numeric_tolerance") or 0)
+            unit = str(question.get("numeric_unit") or "").strip()
+            extra = []
+            if tolerance > 0:
+                extra.append(f"允许误差 ±{format(tolerance, 'g')}")
+            if unit:
+                extra.append(f"单位 {unit}")
+            hint = "数值作答（键盘）：揭晓后按绝对误差自动批改"
+            if extra:
+                hint += " · " + " · ".join(extra)
+            tk.Label(
+                self.cloze_frame,
+                text=hint,
+                bg=T.BG,
+                fg=T.MUTED,
+                font=T.font(self, 9),
+                anchor="w",
+            ).grid(row=0, column=0, sticky="w", pady=(0, T.px(self, 4)))
+            row = tk.Frame(self.cloze_frame, bg=T.BG)
+            row.grid(row=1, column=0, sticky="ew", pady=T.px(self, 2))
+            row.grid_columnconfigure(1, weight=1)
+            tk.Label(
+                row,
+                text="你的答案",
+                bg=T.BG,
+                fg=T.TEXT,
+                font=T.font(self, 9, "bold"),
+                width=7,
+                anchor="w",
+            ).grid(row=0, column=0, sticky="w")
+            entry = RoundedEntry(row, width=18, font=T.font(self, 10))
+            entry.grid(row=0, column=1, sticky="ew")
+            self._numeric_entry = entry
+            if unit:
+                tk.Label(
+                    row,
+                    text=unit,
+                    bg=T.BG,
+                    fg=T.MUTED,
+                    font=T.font(self, 9),
+                ).grid(row=0, column=2, sticky="w", padx=(T.px(self, 6), 0))
+
     def _load_card(self) -> None:
         if not self.questions:
             return
@@ -369,6 +482,8 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.revealed = False
         self._typed_text = None
         self._coverage = None
+        self._cloze_result = None
+        self._numeric_result = None
         self._set_readonly(self.stem_text, str(question.get("stem") or ""))
         self.progress_label.configure(text=f"第 {self.index + 1} / {self.total} 张")
         self._update_meta()
@@ -378,12 +493,16 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.answer_input.delete("1.0", "end")
         for radio in self.input_radios:
             radio.configure(state="normal")
+        self._build_auto_inputs(question)
         if self.mode == "browse":
             self.input_frame.grid_remove()
         else:
             self.input_frame.grid()
             self._apply_input_mode()
         already_rated = self.index in self.ratings
+        if already_rated:
+            self._cloze_result = self._cloze_results.get(self.index)
+            self._numeric_result = self._numeric_results.get(self.index)
         if self.mode == "browse" or already_rated:
             self.revealed = True
             if already_rated:
@@ -425,8 +544,24 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.answer_scroll.grid_remove()
 
     def _apply_input_mode(self) -> None:
-        if self.mode == "browse":
+        if self.mode == "browse" or not self.questions:
             return
+        question = self._current()
+        if self._has_auto_input(question):
+            self.paper_hint_card.grid_remove()
+            self.keyboard_frame.grid_remove()
+            self.cloze_frame.grid()
+            try:
+                self.input_controls.pack_forget()
+            except Exception:
+                pass
+            return
+        self.cloze_frame.grid_remove()
+        try:
+            if not self.input_controls.winfo_manager():
+                self.input_controls.pack(side="left")
+        except Exception:
+            pass
         if self.input_var.get() == "keyboard":
             self.paper_hint_card.grid_remove()
             self.keyboard_frame.grid()
@@ -466,13 +601,18 @@ class SubjectiveCardWindow(tk.Toplevel):
         tk.Label(
             heading, text="参考答案", bg=T.SURFACE, fg=T.TEXT, font=T.font(self, 11, "bold")
         ).pack(side="left")
+        auto_configured = bool(self._cloze_blanks(question)) or (
+            question.get("type") == "numeric" and numeric_is_configured(question)
+        )
         tk.Label(
             heading,
-            text="完整展示 · 系统不自动判分",
+            text="完整展示 · 客观题自动批改" if auto_configured else "完整展示 · 系统不自动判分",
             bg=T.SURFACE,
             fg=T.MUTED,
             font=T.font(self, 8),
         ).pack(side="left", padx=(T.px(self, 8), 0))
+
+        self._render_auto_result(question, wrap)
 
         reference = str(question.get("reference_answer") or "").strip()
         if reference:
@@ -481,7 +621,7 @@ class SubjectiveCardWindow(tk.Toplevel):
                 text=reference,
                 bg=T.SURFACE,
                 fg=T.TEXT,
-                font=T.font(self, 11),
+                font=T.content_font(self, 11, reference),
                 justify="left",
                 anchor="w",
                 wraplength=wrap,
@@ -606,6 +746,106 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.answer_scroll.scroll_top()
         self.answer_scroll.bind_wheel(self.answer_body)
 
+    def _render_auto_result(self, question: dict, wrap: int) -> None:
+        blanks = self._cloze_blanks(question)
+        numeric_configured = (
+            question.get("type") == "numeric" and numeric_is_configured(question)
+        )
+        if not blanks and not numeric_configured:
+            return
+        card = make_card(self.answer_body, fill=T.HEADER_BG, outline=T.BORDER, radius=10)
+        card.pack(fill="x", anchor="w", pady=(T.px(self, 4), T.px(self, 8)))
+        body = tk.Frame(card, bg=T.HEADER_BG)
+        body.pack(fill="x", padx=T.px(self, 10), pady=T.px(self, 8))
+        inner_wrap = max(T.px(self, 300), wrap - T.px(self, 36))
+
+        def add_label(
+            text: str,
+            *,
+            fg: str = T.TEXT,
+            bold: bool = False,
+            size: int = 10,
+            pady: int = 0,
+        ) -> None:
+            widget = tk.Label(
+                body,
+                text=text,
+                bg=T.HEADER_BG,
+                fg=fg,
+                font=T.font(self, size, "bold" if bold else "normal"),
+                justify="left",
+                anchor="w",
+                wraplength=inner_wrap,
+            )
+            widget.pack(fill="x", anchor="w", pady=(0, T.px(self, pady)) if pady else 0)
+            self._wrap_labels.append(widget)
+
+        if blanks:
+            results = self._cloze_result if self.mode != "browse" else None
+            if results is not None:
+                correct_count = sum(1 for item in results if item["correct"])
+                all_ok = correct_count == len(results)
+                add_label(
+                    f"逐空批改：{correct_count} / {len(results)} 空正确",
+                    fg=T.SUCCESS if all_ok else T.WARNING,
+                    bold=True,
+                    size=11,
+                    pady=2,
+                )
+                add_label(
+                    "按规范化字面 / 配置的同义答案比较；仅自动批改填空，参考答案仍完整展示。",
+                    fg=T.MUTED,
+                    size=8,
+                    pady=4,
+                )
+                for item in results:
+                    if item["correct"]:
+                        add_label(
+                            f"第 {item['index']} 空：✓ 正确（{item['user']}）",
+                            fg=T.SUCCESS,
+                            pady=1,
+                        )
+                    else:
+                        user = item["user"] or "未作答"
+                        answers = " / ".join(item["answers"])
+                        add_label(
+                            f"第 {item['index']} 空：✗ 你的答案：{user} · 参考答案：{answers}",
+                            fg=T.DANGER,
+                            pady=1,
+                        )
+            else:
+                add_label(
+                    "逐空参考答案（B / C 模式下逐空自动批改）", bold=True, pady=2
+                )
+                for index, blank in enumerate(blanks, start=1):
+                    add_label(f"第 {index} 空：{' / '.join(blank['answers'])}", pady=1)
+            return
+
+        result = self._numeric_result if self.mode != "browse" else None
+        if result is not None:
+            if result["correct"]:
+                add_label("数值批改：✓ 正确", fg=T.SUCCESS, bold=True, size=11, pady=2)
+            else:
+                add_label("数值批改：✗ 错误", fg=T.DANGER, bold=True, size=11, pady=2)
+                if result.get("parsed_user") is None:
+                    detail = f"你的答案：{result.get('user') or '未作答'}（无法识别为数字）"
+                else:
+                    detail = (
+                        f"你的答案：{result.get('user') or '未作答'} · "
+                        f"参考答案：{result.get('expected_text')}"
+                    )
+                add_label(detail, fg=T.DANGER, pady=2)
+            tolerance = float(result.get("tolerance") or 0)
+            note = (
+                f"按绝对误差比较（允许误差 ±{format(tolerance, 'g')}）"
+                if tolerance > 0
+                else "精确匹配（允许误差 0）"
+            )
+            add_label(note + "；参考答案仍完整展示。", fg=T.MUTED, size=8, pady=3)
+        else:
+            add_label("数值参考答案（B / C 模式下自动批改）", bold=True, pady=2)
+            add_label(format_numeric_expected(question), size=11, pady=2)
+
     def _render_chips(self, parent, keywords: list[str], coverage_entry: dict | None) -> None:
         hit_map: dict[str, bool] = {}
         if coverage_entry:
@@ -665,19 +905,30 @@ class SubjectiveCardWindow(tk.Toplevel):
             return
         question = self._current()
         self.revealed = True
-        if self.input_var.get() == "keyboard":
-            self._typed_text = self.answer_input.get("1.0", "end-1c")
+        blanks = self._cloze_blanks(question)
+        numeric_configured = (
+            question.get("type") == "numeric" and numeric_is_configured(question)
+        )
+        self._typed_text = None
+        self._coverage = None
+        if blanks:
+            values = [entry.get() for entry in self._cloze_entries]
+            self._cloze_result = grade_cloze(blanks, values)
+        elif numeric_configured:
+            value = self._numeric_entry.get() if self._numeric_entry is not None else ""
+            self._numeric_result = grade_numeric(question, value)
         else:
-            self._typed_text = None
+            if self.input_var.get() == "keyboard":
+                self._typed_text = self.answer_input.get("1.0", "end-1c")
+            points = [
+                point for point in question.get("answer_points") or [] if isinstance(point, dict)
+            ]
+            if self._typed_text is not None and points:
+                self._coverage = coverage_for_points(self._typed_text, points)
         self.answer_input.configure(state="disabled")
         for radio in self.input_radios:
             radio.configure(state="disabled")
         self.input_frame.grid_remove()
-        points = [point for point in question.get("answer_points") or [] if isinstance(point, dict)]
-        if self._typed_text is not None and points:
-            self._coverage = coverage_for_points(self._typed_text, points)
-        else:
-            self._coverage = None
         self._render_answer()
         self._update_footer()
 
@@ -687,6 +938,10 @@ class SubjectiveCardWindow(tk.Toplevel):
         if self.index in self.ratings or rating not in RATING_LABELS:
             return
         question = self._current()
+        if self._cloze_result is not None:
+            self._cloze_results[self.index] = self._cloze_result
+        if self._numeric_result is not None:
+            self._numeric_results[self.index] = self._numeric_result
         try:
             record = self.deck.rate(
                 question,
@@ -781,6 +1036,10 @@ class SubjectiveCardWindow(tk.Toplevel):
                 self.hint_label.configure(text="自评：1 不会 · 2 模糊 · 3 掌握（本题是最后一张）")
             else:
                 self.hint_label.configure(text="自评：1 不会 · 2 模糊 · 3 掌握")
+        elif self._has_auto_input(self._current()):
+            self.hint_label.configure(
+                text="填写后点右下角「显示参考答案」或按 Ctrl+Enter 自动批改 · ←/→ 跳过"
+            )
         else:
             if self.input_var.get() == "keyboard":
                 self.hint_label.configure(
@@ -795,9 +1054,15 @@ class SubjectiveCardWindow(tk.Toplevel):
     # Keyboard shortcuts
     # ------------------------------------------------------------------
 
+    def _is_auto_entry_widget(self, widget) -> bool:
+        entries = list(self._cloze_entries)
+        if self._numeric_entry is not None:
+            entries.append(self._numeric_entry)
+        return any(getattr(entry, "_entry", None) is widget for entry in entries)
+
     def _on_key(self, event):
         widget = event.widget
-        if widget is self.answer_input:
+        if widget is self.answer_input or self._is_auto_entry_widget(widget):
             if event.keysym == "Return" and (event.state & 0x4):
                 self._reveal()
                 return "break"

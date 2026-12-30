@@ -797,6 +797,7 @@ def _compute_stats(questions: list[Question], key_lines: int, key_tables: int) -
         "translation": sum(1 for q in reference if q.type == "translation"),
         "cloze": sum(1 for q in reference if q.type == "cloze"),
         "reference": sum(1 for q in reference if q.type == "reference"),
+        "numeric": sum(1 for q in reference if q.type == "numeric"),
         "answered": sum(1 for q in objective if q.answer),
         "missing_answers": sum(1 for q in objective if not q.answer),
         "no_answer_cards": sum(1 for q in reference if not q.reference_answer.strip()),

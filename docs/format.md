@@ -10,7 +10,7 @@ LazyQuiz 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、
     "subject": "科目（可空）",
     "description": "说明（可空）",
     "source_file": "原文件名.docx",
-    "generator": "lazyquiz 0.8.0"
+    "generator": "lazyquiz 0.9.0"
   },
   "questions": [
     {
@@ -71,7 +71,7 @@ LazyQuiz 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `no` | integer | 建议 | 输出时统一重排为 1..N（与原文题号无关） |
-| `type` | string | 是 | 客观题：`single` 单选 / `multiple` 多选 / `judge` 判断；对照卡片：`subjective` 主观题 / `translation` 翻译 / `cloze` 填空 / `reference` 通用对照 |
+| `type` | string | 是 | 客观题：`single` 单选 / `multiple` 多选 / `judge` 判断；对照卡片：`subjective` 主观题 / `translation` 翻译 / `cloze` 填空 / `numeric` 数值题 / `reference` 通用对照 |
 | `stem` | string | 是 | 题干，非空；不包含选项文本 |
 | `options` | array | 客观题是* | `{"key": "A"-"H", "text": "非空"}`；单选 / 多选至少 2 项；判断题可省略（读取时按 A=对、B=错 处理）；对照卡片不带 `options` |
 | `answer` | array | 客观题是 | 答案字母数组，取值 `A`-`H`；单选题恰好 1 个；判断题恰好 1 个且为 `A`（对）或 `B`（错）；对照卡片不带 `answer` |
@@ -103,6 +103,43 @@ LazyQuiz 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、
 
 - 对照卡片不使用 `options` 与 `answer`；`keywords` 中的 `|` 表示同一个关键词的等价写法（字面匹配时任一出现即算“已提及”）；`keywords` 只做回忆提示，不参与自动评分。
 - 无答案卡片仍会出现在“主观题”页面，可稍后在审校中补充参考答案和要点。
+
+#### 逐空自动批改（`type == "cloze"`，可选字段，v0.9）
+
+```json
+{
+  "type": "cloze",
+  "stem": "马克思主义中国化时代化是____同中国具体实际相结合、同____相结合。",
+  "reference_answer": "马克思主义基本原理；中华优秀传统文化",
+  "blanks": [
+    {"answers": ["马克思主义基本原理"], "case_sensitive": false},
+    {"answers": ["中华优秀传统文化"], "case_sensitive": false}
+  ]
+}
+```
+
+- `blanks` 为数组，每项 `{"answers": ["答案", "同义答案"], "case_sensitive": false}`；`answers` 必须是非空字符串数组，`case_sensitive` 可省略（默认 `false`）。
+- 比较规则：NFKC 规范化、合并空白、去掉首尾空白与常见句末标点；`case_sensitive=false` 时忽略大小写；任一 `answers` 项完全相等即该空正确。不做语义判断。
+- 提取器会在填空题小节中按题干空标记（`____` / `（ ）` / `【 】`）与参考答案（换行 / `；` / `、` / `，` 分隔）自动尝试拆分；拆不出来时留空，由审校页手动编辑或“按题干/参考答案拆分”。
+- 未配置 `blanks` 的 `cloze` 卡片仍按普通对照卡片自评。
+
+#### 数值自动批改（`type == "numeric"`，v0.9）
+
+```json
+{
+  "type": "numeric",
+  "stem": "小车的速度是多少？",
+  "reference_answer": "12.5 m/s",
+  "numeric_answer": "12.5",
+  "numeric_tolerance": 0.1,
+  "numeric_unit": "m/s"
+}
+```
+
+- `numeric_answer`：标准数值（字符串或数字，可解析为浮点数；空字符串表示不自动批改，按对照卡片自评）。
+- `numeric_tolerance`：非负绝对误差（默认 0，即精确匹配）。
+- `numeric_unit`：可选单位，仅用于提示与从作答末尾剥离（如 `m/s`、`%`）。
+- 比较规则：NFKC、去空格 / 千分位逗号、支持 `a/b` 简单分数；作答数值与标准值差的绝对值 ≤ 公差 + 1e-9 即正确。填空 / 数值批改结果仅在 B / C 回忆窗口展示，参考答案仍完整显示；卡片进入待巩固 / 复习间隔仍由用户自评 `不会 / 模糊 / 掌握` 决定。
 - 卡片进度保存在本机 `history.db` 的 `reference_cards` / `reference_reviews` 表中，键由 `reference + 规范化章节 + 规范化题干` 生成；修改参考答案、要点、关键词不会重置进度。
 
 ## 约定

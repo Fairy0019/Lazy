@@ -2,6 +2,40 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.0] - 2026-12-30
+
+第二批功能与体验升级。
+
+### Added
+
+- **学习概览与章节统计**：
+  - `HistoryStore.overview()`（练习次数、累计作答、累计正确率、当前错题数）与 `chapter_stats()`（按题库 + 章节汇总每题最近一次作答的正确率）；`SubjectiveDeck.count_needs_work()`。
+  - 历史记录页顶部新增 5 张统计卡（练习次数 / 累计作答 / 累计正确率 / 当前错题 / 待巩固卡片）；工具栏新增「章节统计」按钮，打开只读 `ChapterStatsWindow` 列表（题库 / 章节 / 已练 / 正确 / 正确率），不自动选中行、不抢焦点。
+- **填空题逐空自动批改（`cloze.blanks`）**：
+  - `auto_grade.py`：`count_cloze_blanks` / `split_cloze_answers` / `build_cloze_blanks` / `grade_cloze`。支持 `blanks: [{"answers": ["答案", "同义写法"], "case_sensitive": false}]`；规范化（NFKC、合并空白、去首尾标点、可选大小写）后做字面比较；参考答案为空或拆分歧义时不猜测。
+  - 解析器提取 `cloze` 卡片时，自动按题干空标记（`____` / `（ ）` / `【 】`）与参考答案（换行 / 分号 / 顿号 / 逗号）尝试生成 `blanks`。
+  - 审校工作台 `cloze` 类型新增「逐空答案（自动批改）」编辑区：每空一行（`|` 分隔同义答案）、添加 / 删除空、“按题干/参考答案拆分”；实时写入 `blanks`。
+  - B / C 回忆窗口对已配置 `blanks` 的 `cloze` 卡片显示逐空输入框；揭晓后逐空显示 `✓ 正确` / `✗ 你的答案 / 参考答案` 及汇总 `逐空批改 X / N 空正确`，参考答案仍完整显示；A 浏览模式显示逐空参考答案列表；仍由用户自评 `不会 / 模糊 / 掌握` 进入待巩固 / 间隔复习。
+- **数值题自动批改（`numeric`）**：
+  - 新增对照卡片类型 `numeric`（数值题），字段 `numeric_answer`（标准数值）、`numeric_tolerance`（非负绝对误差）、`numeric_unit`（可选单位，仅提示 / 自动剥离）。
+  - `auto_grade.py`：`parse_number`（小数、千分位、`a/b` 分数）、`grade_numeric`（绝对误差 ≤ tolerance + 1e-9）、`format_numeric_expected`、`normalize_numeric_answer`。
+  - 审校工作台 `numeric` 类型新增「标准答案 / 允许误差 / 单位」编辑区；解析器新增小节标题别名 `数值题 / 数值填空 / 计算填空题` → `numeric`（仅作为对照卡片，不自动从参考答案猜数值）。
+  - B / C 回忆窗口对已配置数值答案的卡片显示数值输入框（含单位提示、误差 / 单位说明）；揭晓后显示 `数值批改：✓ 正确 / ✗ 错误` 及你的答案 / 参考答案；A 浏览模式显示数值参考答案。
+- **内容字体适配**：`theme.content_font_family()` / `content_font()`：不含中文的代码片段使用 Consolas 等宽字体；含 `∫ ∑ √ ≤ ≥ 等` 数学符号的公式文本使用 Cambria Math；中文内容保持 Microsoft YaHei UI。刷题窗口的题干 / 材料 / 选项与主观题参考答案应用该字体选择。
+
+### Changed / Fixed
+
+- **移除所有确认对话框的强制默认按钮 / 焦点**：删除 GUI 中全部 `default=messagebox.NO` / `default=messagebox.CANCEL` 传参（退出练习、结束练习、交卷、退出考试、删除题库、AI 配置提示等），不再自动把焦点/光标跳到“否(N)”；对话框按钮由系统自然处理。
+- `library.py` / `review.py` / `schema.py`：`cloze.blanks`、`numeric_*` 完整保留、校验与类型转换；`Type_counts` 增加 `numeric`；`TYPE_LABELS["numeric"] = "数值题"`；主观题页题型筛选新增“数值题”。
+- 解析器统计新增 `numeric` 计数；B / C 窗口专用输入框内输入空格 / 数字 / 回车不会触发全局快捷键（仅 `Ctrl+Enter` 揭晓）；不再自动聚焦任何输入框。
+- 版本号统一更新到 0.9.0。
+
+### Tests
+
+- 新增 `tests/test_second_batch.py`（12 用例）：填空空数 / 拆分 / 规范化 / 同义答案 / 格式错误、数值解析 / 公差 / 单位 / 分数、schema 与审校校验、解析器 `cloze` 自动拆空与 `numeric` 标题、学习概览与章节统计按最近一次作答、待巩固计数、代码 / 公式字体选择、确认框不再强制默认按钮的源码不变量。
+- 扩展 `tests/test_gui_smoke.py`：历史统计卡与章节统计窗口、`cloze` 逐空批改与 `numeric` 数值批改全流程。
+- 核心测试 **203 passed, 2 skipped**；可选 GUI 集成测试通过；人工截图检查填空 / 数值批改、历史概览与章节统计窗口。
+
 ## [0.8.0] - 2026-12-30
 
 第一批跨科目与体验升级（讨论确认后实施）。

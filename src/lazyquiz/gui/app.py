@@ -20,6 +20,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 from .. import __version__
+from ..auto_grade import build_cloze_blanks
 from ..cards import SubjectiveDeck
 from ..history import HistoryStore
 from ..library import BankLibrary
@@ -1237,7 +1238,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             return messagebox.askyesno(
                 "尚未保存",
                 "当前题库还有尚未保存为 JSON 的修改。\n继续操作将丢弃这些未导出的修改，确定继续吗？",
-                parent=self, default=messagebox.NO
+                parent=self
             )
         return True
 
@@ -1622,9 +1623,134 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         reference_scroll.grid(row=0, column=1, sticky="ns")
         self.reference_text.bind("<<Modified>>", self._on_reference_answer_modified)
 
+        # Auto-grading fields for cloze / numeric cards ------------------
+        self._cloze_vars: list[tk.StringVar] = []
+        self._numeric_vars: dict[str, tk.StringVar] = {}
+        if question.type == "cloze":
+            auto_frame = tk.Frame(inner, bg=T.SURFACE)
+            auto_frame.grid(row=3, column=0, sticky="ew", pady=(self._px(10), 0))
+            auto_frame.grid_columnconfigure(0, weight=1)
+            auto_head = tk.Frame(auto_frame, bg=T.SURFACE)
+            auto_head.grid(row=0, column=0, sticky="ew", pady=(0, self._px(4)))
+            tk.Label(
+                auto_head,
+                text="逐空答案（自动批改）",
+                bg=T.SURFACE,
+                fg=T.TEXT,
+                font=self._font(10, "bold"),
+            ).pack(side="left")
+            tk.Label(
+                auto_head,
+                text="每空多个等价答案用“|”分隔",
+                bg=T.SURFACE,
+                fg=T.MUTED,
+                font=self._font(8),
+            ).pack(side="left", padx=(self._px(8), 0))
+            self._button(
+                auto_head,
+                "按题干/参考答案拆分",
+                self._on_rebuild_cloze_blanks,
+                kind="secondary",
+                size=8,
+            ).pack(side="right")
+            self._button(
+                auto_head, "+ 添加空", self._on_add_cloze_blank, kind="ghost", size=8
+            ).pack(side="right", padx=(0, self._px(4)))
+            if not question.blanks:
+                tk.Label(
+                    auto_frame,
+                    text="尚未配置逐空答案（将按对照卡片自评）。填写参考答案（多个空用“；”或换行分隔）后点击“按题干/参考答案拆分”。",
+                    bg=T.SURFACE,
+                    fg=T.MUTED,
+                    font=self._font(8),
+                    anchor="w",
+                    justify="left",
+                    wraplength=self._px(560),
+                ).grid(row=1, column=0, sticky="w", pady=self._px(2))
+            for blank_index, blank in enumerate(question.blanks):
+                row = tk.Frame(auto_frame, bg=T.SURFACE)
+                row.grid(row=blank_index + 1, column=0, sticky="ew", pady=self._px(3))
+                row.grid_columnconfigure(1, weight=1)
+                tk.Label(
+                    row,
+                    text=f"第 {blank_index + 1} 空",
+                    bg=T.SURFACE,
+                    fg=T.MUTED,
+                    font=self._font(9),
+                    width=7,
+                    anchor="w",
+                ).grid(row=0, column=0, sticky="w")
+                var = tk.StringVar(
+                    value="|".join(str(a) for a in blank.get("answers") or [])
+                )
+                var.trace_add(
+                    "write",
+                    lambda *_args, idx=blank_index, v=var: self._on_cloze_blank_changed(idx, v),
+                )
+                self._cloze_vars.append(var)
+                RoundedEntry(row, textvariable=var, font=self._font(9)).grid(
+                    row=0, column=1, sticky="ew"
+                )
+                self._button(
+                    row,
+                    "删除",
+                    lambda idx=blank_index: self._on_delete_cloze_blank(idx),
+                    kind="ghost",
+                    size=8,
+                ).grid(row=0, column=2, sticky="w", padx=(self._px(6), 0))
+        elif question.type == "numeric":
+            auto_frame = tk.Frame(inner, bg=T.SURFACE)
+            auto_frame.grid(row=3, column=0, sticky="ew", pady=(self._px(10), 0))
+            auto_frame.grid_columnconfigure(1, weight=1)
+            tk.Label(
+                auto_frame,
+                text="数值答案（自动批改）",
+                bg=T.SURFACE,
+                fg=T.TEXT,
+                font=self._font(10, "bold"),
+                anchor="w",
+            ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, self._px(4)))
+            self.numeric_answer_var = tk.StringVar(value=question.numeric_answer)
+            self.numeric_tolerance_var = tk.StringVar(
+                value=format(float(question.numeric_tolerance or 0), "g")
+            )
+            self.numeric_unit_var = tk.StringVar(value=question.numeric_unit)
+            self._numeric_vars = {
+                "answer": self.numeric_answer_var,
+                "tolerance": self.numeric_tolerance_var,
+                "unit": self.numeric_unit_var,
+            }
+            fields = (
+                ("标准答案", self.numeric_answer_var, 1, 12),
+                ("允许误差", self.numeric_tolerance_var, 2, 8),
+                ("单位", self.numeric_unit_var, 3, 7),
+            )
+            for label_text, var, column, width in fields:
+                cell = tk.Frame(auto_frame, bg=T.SURFACE)
+                cell.grid(row=1, column=column, sticky="ew", padx=(0, self._px(8)))
+                tk.Label(
+                    cell, text=label_text, bg=T.SURFACE, fg=T.MUTED, font=self._font(8)
+                ).pack(anchor="w")
+                var.trace_add("write", self._on_numeric_field_changed)
+                RoundedEntry(cell, textvariable=var, width=width, font=self._font(9)).pack(
+                    fill="x", pady=(self._px(2), 0)
+                )
+            tk.Label(
+                auto_frame,
+                text="留空标准答案则按对照卡片自评；判分按绝对误差比较，支持小数、逗号千分位与 a/b 分数。",
+                bg=T.SURFACE,
+                fg=T.MUTED,
+                font=self._font(8),
+                anchor="w",
+                justify="left",
+                wraplength=self._px(560),
+            ).grid(row=2, column=0, columnspan=4, sticky="w", pady=(self._px(4), 0))
+        # Auto-grading fields occupy rows 3-4 when present.
+        points_row = 5 if question.type in ("cloze", "numeric") else 3
+
         # Points ---------------------------------------------------------
         points_head = tk.Frame(inner, bg=T.SURFACE)
-        points_head.grid(row=3, column=0, sticky="ew", pady=(self._px(10), self._px(4)))
+        points_head.grid(row=points_row, column=0, sticky="ew", pady=(self._px(10), self._px(4)))
         tk.Label(
             points_head, text="答案要点（可编辑）", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
         ).pack(side="left")
@@ -1647,7 +1773,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         ).pack(side="right", padx=(0, self._px(4)))
 
         points_frame = tk.Frame(inner, bg=T.SURFACE)
-        points_frame.grid(row=4, column=0, sticky="ew")
+        points_frame.grid(row=points_row + 1, column=0, sticky="ew")
         points_frame.grid_columnconfigure(0, weight=1)
         self._reference_points_frame = points_frame
         if not question.answer_points:
@@ -1811,6 +1937,91 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             question.answer_points[index]["keywords"] = keywords
             self._mark_edited()
 
+    def _on_cloze_blank_changed(self, index: int, var: tk.StringVar) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type != "cloze" or not 0 <= index < len(question.blanks):
+            return
+        answers = [part.strip() for part in str(var.get() or "").split("|") if part.strip()]
+        if question.blanks[index].get("answers") != answers:
+            question.blanks[index]["answers"] = answers
+            self._mark_edited()
+
+    def _on_add_cloze_blank(self) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type != "cloze":
+            return
+        question.blanks.append({"answers": [], "case_sensitive": False})
+        self.session.dirty = True
+        self._load_question(self.current_index)
+        self._mark_edited(immediate=True)
+
+    def _on_delete_cloze_blank(self, index: int) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type != "cloze" or not 0 <= index < len(question.blanks):
+            return
+        question.blanks.pop(index)
+        self.session.dirty = True
+        self._load_question(self.current_index)
+        self._mark_edited(immediate=True)
+
+    def _on_rebuild_cloze_blanks(self) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type != "cloze":
+            return
+        if hasattr(self, "reference_text"):
+            question.reference_answer = (
+                self.reference_text.get("1.0", "end-1c").replace("\r\n", "\n").rstrip()
+            )
+        blanks = build_cloze_blanks(question.stem, question.reference_answer)
+        if not blanks:
+            messagebox.showinfo(
+                "无法自动拆分",
+                "无法根据题干中的空数（____ / （ ） / 【 】）与参考答案自动拆分。\n"
+                "请确认题干含空标记，且参考答案的换行或“；”分隔项数与空数一致，或手动添加空。",
+                parent=self,
+            )
+            return
+        question.blanks = blanks
+        self.session.dirty = True
+        self._load_question(self.current_index)
+        self._mark_edited(immediate=True)
+
+    def _on_numeric_field_changed(self, *_args) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            return
+        question = self.session.questions[self.current_index]
+        if question.type != "numeric":
+            return
+        if not self._numeric_vars:
+            return
+        answer = self.numeric_vars_get("answer").strip()
+        unit = self.numeric_vars_get("unit").strip()
+        try:
+            tolerance = max(0.0, float(self.numeric_vars_get("tolerance").strip() or 0))
+        except ValueError:
+            tolerance = 0.0
+        if (
+            question.numeric_answer != answer
+            or abs(float(question.numeric_tolerance or 0) - tolerance) > 1e-12
+            or question.numeric_unit != unit
+        ):
+            question.numeric_answer = answer
+            question.numeric_tolerance = tolerance
+            question.numeric_unit = unit
+            self._mark_edited()
+
+    def numeric_vars_get(self, key: str) -> str:
+        var = self._numeric_vars.get(key)
+        return str(var.get()) if var is not None else ""
+
     def _on_rebuild_reference_points(self) -> None:
         if self._loading or self.session is None or self.current_index < 0:
             return
@@ -1828,7 +2039,6 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 "重新提取要点？",
                 "将根据当前参考答案重新拆分要点并提取关键词，覆盖现有要点和关键词。\n\n继续吗？",
                 parent=self,
-                default=messagebox.NO,
             ):
                 return
         self.session.rebuild_reference_points(self.current_index)
@@ -2094,7 +2304,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 "保存为草稿？",
                 f"{detail}。\n\n现在保存的是草稿（不会加入题库列表），之后还可以继续修改；"
                 "也可以先返回把提示处理完。\n\n仍要保存吗？",
-                parent=self, default=messagebox.NO
+                parent=self
             ):
                 return
 
@@ -2177,7 +2387,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         study = getattr(self, "_study_window", None)
         if study is not None and study.winfo_exists():
             if not messagebox.askyesno(
-                "正在练习", "还有正在进行的练习 / 考试窗口，确定退出吗？", parent=self, default=messagebox.NO
+                "正在练习", "还有正在进行的练习 / 考试窗口，确定退出吗？", parent=self
             ):
                 return
         subjective = getattr(self, "_subjective_window", None)
@@ -2187,14 +2397,14 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             subjective_open = False
         if subjective_open:
             if not messagebox.askyesno(
-                "正在学习主观题", "还有正在进行的主观题窗口，确定退出吗？", parent=self, default=messagebox.NO
+                "正在学习主观题", "还有正在进行的主观题窗口，确定退出吗？", parent=self
             ):
                 return
         if self.session is not None and self.session.dirty:
             if not messagebox.askyesno(
                 "尚未保存",
                 "还有尚未保存为 JSON 的修改，确定退出吗？",
-                parent=self, default=messagebox.NO
+                parent=self
             ):
                 return
         try:

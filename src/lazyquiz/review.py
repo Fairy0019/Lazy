@@ -38,6 +38,9 @@ _CONTENT_CODES = frozenset(
         "answer_unresolved",
         "empty_point_text",
         "empty_keyword",
+        "numeric_answer_invalid",
+        "numeric_tolerance_invalid",
+        "blank_answers_empty",
     }
 )
 
@@ -83,6 +86,33 @@ def check_question(question: Question) -> list[Issue]:
                 or any(not isinstance(keyword, str) or not keyword.strip() for keyword in keywords)
             ):
                 add("empty_keyword", f"第 {number} 题第 {position} 个要点存在空关键词")
+        for position, blank in enumerate(question.blanks or [], start=1):
+            if not isinstance(blank, dict):
+                add("blank_answers_empty", f"第 {number} 题第 {position} 个填空项无法识别")
+                continue
+            answers = blank.get("answers")
+            if not (
+                isinstance(answers, list)
+                and answers
+                and all(isinstance(answer, str) and answer.strip() for answer in answers)
+            ):
+                add("blank_answers_empty", f"第 {number} 题第 {position} 个填空项没有答案")
+        if question.type == "numeric":
+            raw_numeric = str(question.numeric_answer or "").strip()
+            if raw_numeric:
+                from .auto_grade import parse_number
+
+                if parse_number(raw_numeric) is None:
+                    add(
+                        "numeric_answer_invalid",
+                        f"第 {number} 题数值答案无法识别为数字：{raw_numeric!r}",
+                    )
+            try:
+                tolerance = float(question.numeric_tolerance or 0)
+            except (TypeError, ValueError):
+                tolerance = -1.0
+            if tolerance < 0:
+                add("numeric_tolerance_invalid", f"第 {number} 题允许误差必须是非负数字")
         return issues
 
     if qtype == "judge":
@@ -283,6 +313,10 @@ class ReviewSession:
             question.category = ""
             question.reference_answer = ""
             question.answer_points = []
+            question.blanks = []
+            question.numeric_answer = ""
+            question.numeric_tolerance = 0.0
+            question.numeric_unit = ""
             question.material = ""
             if new_type == "judge":
                 question.options = [Option("A", "对"), Option("B", "错")]
@@ -300,7 +334,21 @@ class ReviewSession:
             question.category = TYPE_LABELS.get(new_type, "")
             question.reference_answer = ""
             question.answer_points = []
+            question.blanks = []
+            question.numeric_answer = ""
+            question.numeric_tolerance = 0.0
+            question.numeric_unit = ""
             question.material = ""
+            self.dirty = True
+            return
+        if question.type in REFERENCE_TYPES and new_type in REFERENCE_TYPES:
+            question.type = new_type
+            if new_type != "cloze":
+                question.blanks = []
+            if new_type != "numeric":
+                question.numeric_answer = ""
+                question.numeric_tolerance = 0.0
+                question.numeric_unit = ""
             self.dirty = True
             return
         if new_type == "judge":
@@ -384,6 +432,10 @@ def session_from_bank_file(path: str | Path) -> ReviewSession:
                 category=str(item.get("category") or ""),
                 reference_answer=str(item.get("reference_answer") or ""),
                 answer_points=copy.deepcopy(item.get("answer_points") or []),
+                blanks=copy.deepcopy(item.get("blanks") or []),
+                numeric_answer=str(item.get("numeric_answer") or ""),
+                numeric_tolerance=float(item.get("numeric_tolerance") or 0),
+                numeric_unit=str(item.get("numeric_unit") or ""),
             )
             questions.append(Question(**common))
         else:

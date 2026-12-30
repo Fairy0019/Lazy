@@ -271,6 +271,12 @@ class SubjectiveDeck:
             result[str(row["qkey"])] = item
         return result
 
+    def count_needs_work(self) -> int:
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM reference_cards WHERE needs_work = 1"
+        ).fetchone()
+        return int(row["n"]) if row else 0
+
     def reviews(self, qkey: str | None = None) -> list[dict]:
         if qkey is None:
             rows = self.conn.execute(

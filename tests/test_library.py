@@ -64,6 +64,7 @@ def test_scan_loads_valid_and_reports_invalid(tmp_path: Path):
         "translation": 0,
         "cloze": 0,
         "reference": 0,
+        "numeric": 0,
     }
     assert {path.name for path, _ in invalid} == {"broken.json", "invalid.json"}
 

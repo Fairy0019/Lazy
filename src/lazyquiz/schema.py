@@ -10,12 +10,12 @@ from typing import Any
 from .diagnostics import Issue
 
 SCHEMA_VERSION = "1.0"
-GENERATOR = "lazyquiz 0.8.0"
+GENERATOR = "lazyquiz 0.9.0"
 OBJECTIVE_TYPES = ("single", "multiple", "judge")
 # Reference-answer cards: no automatic grading; show / recall / self-assess.
 # "reference" is the generic catch-all for future direct-compare types
 # (calculation, proof, dictation, ...), labelled through ``category``.
-REFERENCE_TYPES = ("subjective", "translation", "cloze", "reference")
+REFERENCE_TYPES = ("subjective", "translation", "cloze", "reference", "numeric")
 TYPES = OBJECTIVE_TYPES + REFERENCE_TYPES
 TYPE_LABELS = {
     "single": "单选",
@@ -25,6 +25,7 @@ TYPE_LABELS = {
     "translation": "翻译",
     "cloze": "填空",
     "reference": "对照题",
+    "numeric": "数值题",
 }
 OPTION_KEYS = "ABCDEFGH"
 _KEY_RE = re.compile(r"^[A-H]$")
@@ -56,6 +57,12 @@ class Question:
     category: str = ""
     reference_answer: str = ""
     answer_points: list[dict] = field(default_factory=list)
+    # Cloze per-blank answers: [{"answers": ["ans", "alias"], "case_sensitive": false}]
+    blanks: list[dict] = field(default_factory=list)
+    # Numeric auto-grading (type == "numeric"): canonical answer + tolerance + unit.
+    numeric_answer: str = ""
+    numeric_tolerance: float = 0.0
+    numeric_unit: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         if self.type in REFERENCE_TYPES:
@@ -79,6 +86,23 @@ class Question:
                 data["category"] = self.category
             data["reference_answer"] = self.reference_answer
             data["answer_points"] = points
+            clean_blanks = []
+            for blank in self.blanks or []:
+                if isinstance(blank, dict):
+                    answers = [str(a).strip() for a in blank.get("answers", []) if str(a).strip()]
+                    if answers:
+                        clean_blanks.append(
+                            {
+                                "answers": answers,
+                                "case_sensitive": bool(blank.get("case_sensitive")),
+                            }
+                        )
+            if clean_blanks:
+                data["blanks"] = clean_blanks
+            if self.type == "numeric":
+                data["numeric_answer"] = str(self.numeric_answer or "")
+                data["numeric_tolerance"] = float(self.numeric_tolerance or 0)
+                data["numeric_unit"] = str(self.numeric_unit or "")
         else:
             data = {
                 "no": self.no,
@@ -198,7 +222,7 @@ def validate_bank(
         if qtype not in TYPES:
             error(
                 "question.type",
-                f"第 {index} 题题型无效：{qtype!r}（支持 single / multiple / judge / subjective / translation / cloze / reference）",
+                f"第 {index} 题题型无效：{qtype!r}（支持 single / multiple / judge / subjective / translation / cloze / reference / numeric）",
                 index,
             )
 
@@ -263,6 +287,73 @@ def validate_bank(
                         f"第 {index} 题第 {point_index} 个要点的 keywords 必须是非空字符串数组",
                         index,
                     )
+            blanks = item.get("blanks")
+            if blanks is not None:
+                if not isinstance(blanks, list):
+                    error("question.blanks_type", f"第 {index} 题 blanks 必须是数组", index)
+                else:
+                    for blank_index, blank in enumerate(blanks, start=1):
+                        if not isinstance(blank, dict):
+                            error(
+                                "question.blank_type",
+                                f"第 {index} 题第 {blank_index} 个填空项不是对象",
+                                index,
+                            )
+                            continue
+                        answers = blank.get("answers")
+                        if not (
+                            isinstance(answers, list)
+                            and answers
+                            and all(isinstance(answer, str) and answer.strip() for answer in answers)
+                        ):
+                            error(
+                                "question.blank_answers",
+                                f"第 {index} 题第 {blank_index} 个填空项需要非空的 answers 字符串数组",
+                                index,
+                            )
+                        if "case_sensitive" in blank and not isinstance(
+                            blank.get("case_sensitive"), bool
+                        ):
+                            error(
+                                "question.blank_case_sensitive",
+                                f"第 {index} 题第 {blank_index} 个填空项的 case_sensitive 必须是布尔值",
+                                index,
+                            )
+            numeric_answer = item.get("numeric_answer", "")
+            if numeric_answer is not None and not isinstance(numeric_answer, (str, int, float)):
+                error(
+                    "question.numeric_answer_type",
+                    f"第 {index} 题 numeric_answer 必须是字符串或数字",
+                    index,
+                )
+            elif numeric_answer not in (None, ""):
+                from .auto_grade import parse_number
+
+                if parse_number(numeric_answer) is None:
+                    error(
+                        "question.numeric_answer_value",
+                        f"第 {index} 题 numeric_answer 不是有效数值：{numeric_answer!r}",
+                        index,
+                    )
+            tolerance = item.get("numeric_tolerance", 0)
+            if tolerance is not None:
+                if (
+                    isinstance(tolerance, bool)
+                    or not isinstance(tolerance, (int, float))
+                    or float(tolerance) < 0
+                ):
+                    error(
+                        "question.numeric_tolerance",
+                        f"第 {index} 题 numeric_tolerance 必须是非负数字",
+                        index,
+                    )
+            unit = item.get("numeric_unit", "")
+            if unit is not None and not isinstance(unit, str):
+                error(
+                    "question.numeric_unit_type",
+                    f"第 {index} 题 numeric_unit 必须是字符串",
+                    index,
+                )
             continue
 
         options = item.get("options")

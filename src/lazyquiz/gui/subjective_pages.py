@@ -41,6 +41,7 @@ SUBJECTIVE_TYPE_FILTERS: dict[str, str | None] = {
     "主观题": "subjective",
     "翻译": "translation",
     "填空": "cloze",
+    "数值题": "numeric",
     "对照题": "reference",
 }
 

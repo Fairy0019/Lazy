@@ -7,6 +7,7 @@ the values, so switching themes at runtime changes every new widget.
 
 from __future__ import annotations
 
+import re
 import sys
 import tkinter as tk
 from functools import lru_cache
@@ -181,6 +182,54 @@ def pick_font_family(widget: tk.Misc) -> str:
 
 def font(widget: tk.Misc, size: int = 10, *styles: str) -> tuple:
     return (pick_font_family(widget), scaled_size(size), *styles)
+
+
+_CJK_RE = re.compile(r"[\u3400-\u9fff]")
+_CODE_MARKERS = (
+    "def ",
+    "class ",
+    "public ",
+    "static ",
+    "void ",
+    "System.",
+    "import ",
+    "#include",
+    "printf(",
+    "console.log",
+    "();",
+    "->",
+    "=>",
+    "==",
+    "!=",
+    "{\n",
+    "}\n",
+)
+_FORMULA_SYMBOLS = set("∫∑√≤≥≠≈±×÷∞αβγδεθλμπρσφωΔΩ∂∇")
+
+
+def content_font_family(text: object) -> str | None:
+    """Pick a monospace / symbol font for code or formula content (no CJK)."""
+
+    value = str(text or "")
+    if not value or _CJK_RE.search(value):
+        return None
+    stripped = value.strip()
+    if any(marker in value for marker in _CODE_MARKERS) or (
+        "\n" in stripped and re.search(r"[{};=]", stripped)
+    ):
+        return "Consolas"
+    if any(char in _FORMULA_SYMBOLS for char in value):
+        return "Cambria Math"
+    return None
+
+
+def content_font(widget: tk.Misc, size: int, text: object, *, bold: bool = False) -> tuple:
+    """Font tuple for question/answer content that adapts to code/math text."""
+
+    family = content_font_family(text)
+    if family:
+        return (family, scaled_size(size), "bold" if bold else "normal")
+    return font(widget, size, "bold" if bold else "normal")
 
 
 def _widget_bg(widget: tk.Misc) -> str:

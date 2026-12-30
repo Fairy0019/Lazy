@@ -172,6 +172,15 @@
 - **客观题共享材料 / 阅读段落**：`Question.material` / JSON `material` 字段 / 数据库 `attempt_items.material`（含旧库 `ALTER TABLE` 迁移）；解析器识别“材料：/ 材料一：/ 阅读下面的材料 / 根据材料 / Passage N / Text N”等显式材料块，同组题共享并在新章节 / 题型 / 答案 / 新组材料或主观题小节处重置；`阅读理解 / 阅读题` 标题不再作为对照卡片跳过。审校编辑器新增材料字段（对照卡片隐藏）；刷题窗口用圆角材料卡显示在题干上方；结果 / 错题本 / 历史 / 题库预览通过 `format_question_text` 显示。
 - **测试**：新增 `tests/test_batch_v08.py`（材料解析 / 分组 / 章节重置、schema / library / history 保留与旧库迁移、章节筛选辅助、字号设置、主题字号与配色断言），核心测试 190 用例（2 跳过）；可选 GUI 测试覆盖章节下拉、设置字号收集、结果窗口无自动选中、主观题 A/B/C 等全流程并通过。
 
+### v0.9.0 — 第二批：学习统计、自动批改、内容字体与对话框焦点修复（已完成，2026-12-30）
+
+- **对话框焦点修复**：删除所有 messagebox 的 `default=messagebox.NO/CANCEL`，不再强制默认聚焦“否(N)”；新增源码不变量测试防止回归。
+- **学习概览**：历史页 5 张统计卡（`HistoryStore.overview()` + `SubjectiveDeck.count_needs_work()`）；「章节统计」只读窗口（`HistoryStore.chapter_stats()` 按每题最近一次作答汇总）。
+- **逐空自动批改**：`auto_grade.py` + `cloze.blanks`；解析器自动按空数与参考答案拆分；审校编辑器逐空编辑；B/C 窗口逐空输入 + 规范化字面 / 同义答案批改；A 浏览显示逐空参考答案；不替代自评进度。
+- **数值自动批改**：`numeric` 类型（`numeric_answer` / `numeric_tolerance` / `numeric_unit`）；审校编辑标准答案 / 误差 / 单位；B/C 窗口数值输入 + 绝对误差批改；支持小数、千分位、分数、单位剥离。
+- **内容字体**：`theme.content_font_family()`：纯代码 → Consolas，纯公式符号 → Cambria Math，中文保持 YaHei。
+- **测试**：新增 `tests/test_second_batch.py`（12 用例），核心 203 passed / 2 skipped；GUI 测试覆盖统计卡 / 章节统计 / 填空与数值批改。
+
 ### 可扩展题型与离线理科题（v0.7 讨论记录，未排期）
 
 - **英语翻译 / 填空**：已经用 `translation` / `cloze` 纳入对照卡片框架——不需要新的判分引擎：题干显示原文，揭晓后直接对照参考译文 / 参考答案，支持关键词提示与自评；若未来要做逐空自动批改，可在 `cloze` 上引入确定性的多空答案数组（支持 `|` 等价答案与大小写 / 标点规范化），仍不需要模型。翻译的自动评分（BLEU / 相似度）对期末自测意义有限且容易误导，暂不做。

@@ -81,6 +81,26 @@ def _clean_question(question: dict, number: int) -> dict:
             "reference_answer": str(question.get("reference_answer", "") or ""),
             "answer_points": points,
         }
+        blanks = []
+        for blank in question.get("blanks") or []:
+            if isinstance(blank, dict):
+                answers = [str(a).strip() for a in blank.get("answers", []) if str(a).strip()]
+                if answers:
+                    blanks.append(
+                        {"answers": answers, "case_sensitive": bool(blank.get("case_sensitive"))}
+                    )
+        if blanks:
+            item["blanks"] = blanks
+        if qtype == "numeric":
+            from .auto_grade import normalize_numeric_answer
+
+            raw_numeric = question.get("numeric_answer", "")
+            item["numeric_answer"] = normalize_numeric_answer(raw_numeric) or str(raw_numeric or "").strip()
+            try:
+                item["numeric_tolerance"] = max(0.0, float(question.get("numeric_tolerance") or 0))
+            except (TypeError, ValueError):
+                item["numeric_tolerance"] = 0.0
+            item["numeric_unit"] = str(question.get("numeric_unit", "") or "")
         if question.get("material"):
             item["material"] = str(question["material"])
         if question.get("tags"):

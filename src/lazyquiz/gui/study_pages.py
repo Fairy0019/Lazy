@@ -34,7 +34,13 @@ from ..study import (
     stored_item_to_question,
 )
 from . import theme as T
-from .study_window import BankPreviewWindow, ResultWindow, ScrollArea, StudyWindow
+from .study_window import (
+    BankPreviewWindow,
+    ChapterStatsWindow,
+    ResultWindow,
+    ScrollArea,
+    StudyWindow,
+)
 from .subjective_pages import SubjectivePagesMixin
 from .theme import (
     RoundedButton,
@@ -1021,7 +1027,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         if not messagebox.askyesno(
             "删除题库",
             f"确定从本地题库列表删除“{bank.name}”吗？\n\n会删除文件：\n{bank.path}\n历史记录与错题本不受影响。",
-            parent=self, default=messagebox.NO
+            parent=self
         ):
             return
         try:
@@ -1261,7 +1267,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
     def _build_history_page(self) -> tk.Frame:
         page = tk.Frame(self.page_container, bg=T.BG)
         page.grid_columnconfigure(0, weight=1)
-        page.grid_rowconfigure(1, weight=1)
+        page.grid_rowconfigure(2, weight=1)
         self._attempts: list[dict] = []
 
         toolbar = tk.Frame(page, bg=T.BG)
@@ -1269,9 +1275,41 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.history_summary_label = tk.Label(toolbar, text="", bg=T.BG, fg=T.MUTED, font=self._font(9))
         self.history_summary_label.pack(side="left")
         make_button(toolbar, "刷新", self._refresh_history_page, kind="secondary", size=9).pack(side="right")
+        make_button(
+            toolbar, "章节统计", self._on_show_chapter_stats, kind="secondary", size=9
+        ).pack(side="right", padx=(0, px(self, 8)))
+
+        # Learning overview cards -----------------------------------------
+        stats_frame = tk.Frame(page, bg=T.BG)
+        stats_frame.grid(
+            row=1, column=0, sticky="ew", padx=px(self, 12), pady=(px(self, 2), px(self, 8))
+        )
+        self.history_stat_labels: dict[str, tk.Label] = {}
+        for column, (key, title) in enumerate(
+            (
+                ("attempts", "练习次数"),
+                ("answered", "累计作答"),
+                ("accuracy", "累计正确率"),
+                ("wrong", "当前错题"),
+                ("needs_work", "待巩固卡片"),
+            )
+        ):
+            stats_frame.grid_columnconfigure(column, weight=1, uniform="hist_stat")
+            stat_card = self._card(stats_frame)
+            stat_card.grid(row=0, column=column, sticky="ew", padx=px(self, 6))
+            inner = tk.Frame(stat_card, bg=T.SURFACE)
+            inner.pack(fill="x", padx=px(self, 12), pady=px(self, 9))
+            value = tk.Label(
+                inner, text="–", bg=T.SURFACE, fg=T.TEXT, font=self._font(15, "bold")
+            )
+            value.pack(anchor="w")
+            tk.Label(
+                inner, text=title, bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
+            ).pack(anchor="w", pady=(px(self, 1), 0))
+            self.history_stat_labels[key] = value
 
         card = self._card(page)
-        card.grid(row=1, column=0, sticky="nsew", padx=px(self, 18), pady=(0, px(self, 14)))
+        card.grid(row=2, column=0, sticky="nsew", padx=px(self, 18), pady=(0, px(self, 14)))
         card.grid_rowconfigure(0, weight=1)
         card.grid_columnconfigure(0, weight=1)
         tree_frame = tk.Frame(card, bg=T.SURFACE)
@@ -1298,6 +1336,30 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.history_tree.bind("<Double-1>", self._on_history_open)
         return page
 
+    def _refresh_history_stats(self) -> None:
+        overview = {"attempts": 0, "answered": 0, "accuracy": 0, "wrong": 0}
+        try:
+            overview = self.history.overview()
+        except Exception:
+            pass
+        needs_work = 0
+        try:
+            needs_work = self.subjective_deck.count_needs_work()
+        except Exception:
+            pass
+        values = {
+            "attempts": str(overview.get("attempts", 0)),
+            "answered": str(overview.get("answered", 0)),
+            "accuracy": f"{int(overview.get('accuracy', 0))}%",
+            "wrong": str(overview.get("wrong", 0)),
+            "needs_work": str(needs_work),
+        }
+        for key, label in getattr(self, "history_stat_labels", {}).items():
+            try:
+                label.configure(text=values.get(key, "–"))
+            except Exception:
+                pass
+
     def _refresh_history_page(self) -> None:
         self._reload_library()
         tree = self.history_tree
@@ -1307,6 +1369,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         except Exception as exc:
             self._attempts = []
             self.history_summary_label.configure(text=f"读取历史失败：{exc}")
+            self._refresh_history_stats()
             return
         for attempt in self._attempts:
             try:
@@ -1333,6 +1396,25 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 ),
             )
         self.history_summary_label.configure(text=f"共 {len(self._attempts)} 条记录（双击查看详情）")
+        self._refresh_history_stats()
+
+    def _on_show_chapter_stats(self) -> None:
+        try:
+            rows = self.history.chapter_stats()
+        except Exception as exc:
+            messagebox.showerror("读取失败", f"无法读取章节统计：{exc}", parent=self)
+            return
+        if not rows:
+            messagebox.showinfo("提示", "还没有作答记录，先去练习吧。", parent=self)
+            return
+        existing = getattr(self, "_chapter_stats_window", None)
+        try:
+            if existing is not None and existing.winfo_exists():
+                existing.lift()
+                return
+        except Exception:
+            pass
+        self._chapter_stats_window = ChapterStatsWindow(self, rows)
 
     def _on_history_open(self, _event=None) -> None:
         selection = self.history_tree.selection()
@@ -1815,6 +1897,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self._study_window = None
         self._subjective_window = None
         self._result_window = None
+        self._chapter_stats_window = None
         self.font_scale = T.set_font_scale(self.settings.font_scale)
 
         self._setup_style()
@@ -1973,7 +2056,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             if active["backend"] == "online" and not active["api_key"]:
                 raise AIError("在线 API 尚未填写 API Key，请到“设置”页配置。")
         except AIError as exc:
-            if messagebox.askyesno("AI 尚未配置", f"{exc}\n\n现在去设置页配置吗？", parent=self, default=messagebox.NO):
+            if messagebox.askyesno("AI 尚未配置", f"{exc}\n\n现在去设置页配置吗？", parent=self):
                 self.show_page("settings")
             return
         if active["backend"] == "online":
@@ -1982,7 +2065,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 "将把所选文档的文字发送到：\n"
                 f"{active['base_url']}\n模型：{active['model']}\n\n"
                 "这会消耗你账号的 API 额度。是否继续？",
-                parent=self, default=messagebox.NO
+                parent=self
             ):
                 return
         if not self._confirm_discard():

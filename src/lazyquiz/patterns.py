@@ -107,6 +107,10 @@ _REFERENCE_KIND_ALIASES: dict[str, str] = {
     "对照题": "reference",
     "参考题": "reference",
     "其他题": "reference",
+    # Numeric auto-graded fill-in (calculation result / value + optional unit)
+    "数值题": "numeric",
+    "数值填空": "numeric",
+    "计算填空题": "numeric",
 }
 # Kept for prefix matching of composite labels such as "简答与论述".
 _SKIP_KEYWORDS = tuple(_REFERENCE_KIND_ALIASES) + ("其他",)

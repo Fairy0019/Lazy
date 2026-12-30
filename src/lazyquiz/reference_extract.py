@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .auto_grade import build_cloze_blanks
 from .documents.ir import Document, TableBlock, TextBlock
 from .patterns import (
     ANSWER_HEADER_RE,
@@ -352,6 +353,7 @@ def extract_reference_cards(document: Document) -> list[Question]:
         if not stem:
             continue
         answer_text = card.answer_text() if card.has_answer else ""
+        blanks = build_cloze_blanks(stem, answer_text) if card.kind == "cloze" and answer_text else []
         questions.append(
             Question(
                 no=index,
@@ -361,6 +363,7 @@ def extract_reference_cards(document: Document) -> list[Question]:
                 category=clean_text(card.category),
                 reference_answer=answer_text,
                 answer_points=build_answer_points(answer_text) if answer_text else [],
+                blanks=blanks,
             )
         )
     return questions

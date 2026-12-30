@@ -54,7 +54,8 @@ def _format_summary(result: ExtractionResult) -> str:
         reference = (
             f"；对照卡片 {stats.get('reference_total', 0)} 张："
             f"主观题 {stats.get('subjective', 0)} / 翻译 {stats.get('translation', 0)}"
-            f" / 填空 {stats.get('cloze', 0)} / 其他对照 {stats.get('reference', 0)}"
+            f" / 填空 {stats.get('cloze', 0)} / 数值 {stats.get('numeric', 0)}"
+            f" / 其他对照 {stats.get('reference', 0)}"
             f"，其中无答案卡片 {stats.get('no_answer_cards', 0)} 张"
         )
     else:

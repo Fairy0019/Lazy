@@ -151,6 +151,18 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         app.show_page("history")
         app.update()
         assert len(app._attempts) == 1
+        assert app.history_stat_labels["attempts"].cget("text") == "1"
+        assert app.history_stat_labels["answered"].cget("text") == "2"
+        assert app.history_stat_labels["accuracy"].cget("text") == "100%"
+        assert app.history_stat_labels["wrong"].cget("text") == "0"
+        assert app.history_stat_labels["needs_work"].cget("text") == "0"
+        app._on_show_chapter_stats()
+        app.update()
+        stats_window = app._chapter_stats_window
+        assert stats_window is not None and stats_window.winfo_exists()
+        assert len(stats_window.tree.get_children()) == 1
+        stats_window.destroy()
+        app.update()
 
         # ---- v0.7 subjective cards: page, A/B/C windows, deck, export ----
         from lazyquiz.schema import Bank, Question
@@ -297,6 +309,73 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert window is not None and window.mode == "review" and len(window.questions) == 1
         assert window.questions[0]["qkey"] == first_key
         window.destroy()
+        app.update()
+
+        # ---- Cloze blank auto-grading + numeric auto-grading ------------
+        auto_bank = Bank(
+            name="自动批改题库",
+            questions=[
+                Question(
+                    1,
+                    "cloze",
+                    "马克思主义中国化时代化是____同中国具体实际相结合、同____相结合。",
+                    chapter="第一章",
+                    category="填空题",
+                    reference_answer="马克思主义基本原理；中华优秀传统文化",
+                    blanks=[
+                        {"answers": ["马克思主义基本原理"], "case_sensitive": False},
+                        {"answers": ["中华优秀传统文化"], "case_sensitive": False},
+                    ],
+                ),
+                Question(
+                    2,
+                    "numeric",
+                    "小车的速度是多少？",
+                    chapter="第一章",
+                    category="数值题",
+                    reference_answer="12.5 m/s",
+                    numeric_answer="12.5",
+                    numeric_tolerance=0.1,
+                    numeric_unit="m/s",
+                ),
+            ],
+        )
+        auto_path = app.library.banks_dir / "auto_bank.json"
+        auto_path.write_text(
+            json.dumps(auto_bank.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        app.show_page("subjective")
+        app.update()
+        app.subjective_bank_var.set("自动批改题库")
+        app._on_subjective_filter_changed()
+        app.update()
+        assert len(app._subjective_items) == 2
+        app._on_start_subjective_mode("recall")
+        app.update()
+        window = app._subjective_window
+        assert window is not None and len(window._cloze_entries) == 2
+        window._cloze_entries[0].insert(0, "马克思主义基本原理")
+        window._cloze_entries[1].insert(0, "错误答案")
+        window.reveal_btn.invoke()
+        app.update()
+        assert [item["correct"] for item in window._cloze_result] == [True, False]
+        assert any("逐空批改：1 / 2 空正确" in text for text in _label_texts(window.answer_body))
+        assert window.rating_frame.winfo_manager() == "pack"
+        window._rate("unknown")
+        app.update()
+        assert window.index == 1 and window._numeric_entry is not None
+        window._numeric_entry.insert(0, "12.55 m/s")
+        window.reveal_btn.invoke()
+        app.update()
+        assert window._numeric_result is not None and window._numeric_result["correct"] is True
+        assert any("数值批改：✓ 正确" in text for text in _label_texts(window.answer_body))
+        window._rate("mastered")
+        app.update()
+        assert window._all_done()
+        window.destroy()
+        app.update()
+        app.subjective_bank_var.set("全部题库")
+        app._on_subjective_filter_changed()
         app.update()
 
         # Settings fields round-trip intervals and cram mode.

@@ -183,3 +183,65 @@ class HistoryStore:
     def attempt_count(self) -> int:
         row = self.conn.execute("SELECT COUNT(*) AS n FROM attempts").fetchone()
         return int(row["n"]) if row else 0
+
+    def overview(self) -> dict[str, int]:
+        """Aggregate learning stats shown on the history page."""
+
+        attempts = self.attempt_count()
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(is_correct), 0) AS correct FROM attempt_items"
+        ).fetchone()
+        total = int(row["total"]) if row else 0
+        correct = int(row["correct"]) if row else 0
+        wrong_row = self.conn.execute(
+            """
+            WITH ranked AS (
+                SELECT is_correct, ROW_NUMBER() OVER (PARTITION BY qkey ORDER BY id DESC) AS rn
+                FROM attempt_items
+            )
+            SELECT COUNT(*) AS n FROM ranked WHERE rn = 1 AND is_correct = 0
+            """
+        ).fetchone()
+        wrong = int(wrong_row["n"]) if wrong_row else 0
+        accuracy = round(correct / total * 100) if total else 0
+        return {
+            "attempts": attempts,
+            "answered": total,
+            "correct": correct,
+            "accuracy": accuracy,
+            "wrong": wrong,
+        }
+
+    def chapter_stats(self) -> list[dict]:
+        """Latest-attempt accuracy grouped by bank + chapter (no auto-selection)."""
+
+        rows = self.conn.execute(
+            """
+            WITH ranked AS (
+                SELECT bank_name, chapter, is_correct,
+                       ROW_NUMBER() OVER (PARTITION BY qkey ORDER BY id DESC) AS rn
+                FROM attempt_items
+            )
+            SELECT bank_name, chapter,
+                   COUNT(*) AS total,
+                   COALESCE(SUM(is_correct), 0) AS correct
+            FROM ranked
+            WHERE rn = 1
+            GROUP BY bank_name, chapter
+            ORDER BY bank_name, chapter
+            """
+        ).fetchall()
+        result: list[dict] = []
+        for row in rows:
+            total = int(row["total"] or 0)
+            correct = int(row["correct"] or 0)
+            result.append(
+                {
+                    "bank_name": str(row["bank_name"] or "—"),
+                    "chapter": str(row["chapter"] or "未分章节"),
+                    "total": total,
+                    "correct": correct,
+                    "accuracy": round(correct / total * 100) if total else 0,
+                }
+            )
+        return result

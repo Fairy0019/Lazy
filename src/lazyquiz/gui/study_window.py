@@ -364,6 +364,91 @@ class BankPreviewWindow(tk.Toplevel):
         super().destroy()
 
 
+class ChapterStatsWindow(tk.Toplevel):
+    """Read-only latest-attempt accuracy grouped by bank and chapter."""
+
+    def __init__(self, parent, rows: list[dict]) -> None:
+        super().__init__(parent)
+        self.rows = list(rows)
+        self.configure(bg=T.BG)
+        self.title("章节统计 · LazyQuiz")
+        apply_icon(self)
+        fit_window(self, 780, 560, 620, 420)
+        try:
+            self.transient(parent.winfo_toplevel())
+        except Exception:
+            pass
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+
+        head = tk.Frame(self, bg=T.BG)
+        head.pack(fill="x", padx=px(self, 20), pady=(px(self, 16), px(self, 8)))
+        tk.Label(
+            head,
+            text="章节统计",
+            bg=T.BG,
+            fg=T.TEXT,
+            font=ui_font(self, 15, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            head,
+            text="按每题最近一次作答统计 · 仅作复习参考",
+            bg=T.BG,
+            fg=T.MUTED,
+            font=ui_font(self, 9),
+        ).pack(side="left", padx=(px(self, 10), 0), pady=(px(self, 4), 0))
+
+        card = make_card(self)
+        card.pack(fill="both", expand=True, padx=px(self, 20), pady=(0, px(self, 10)))
+        tree_frame = tk.Frame(card, bg=T.SURFACE)
+        tree_frame.pack(fill="both", expand=True, padx=px(self, 10), pady=px(self, 10))
+        tree_frame.grid_rowconfigure(0, weight=1)
+        tree_frame.grid_columnconfigure(0, weight=1)
+        columns = ("bank", "chapter", "total", "correct", "accuracy")
+        self.tree = ttk.Treeview(
+            tree_frame, columns=columns, show="headings", selectmode="browse"
+        )
+        for column, heading, width, anchor in (
+            ("bank", "题库", 180, "w"),
+            ("chapter", "章节", 250, "w"),
+            ("total", "已练", 64, "center"),
+            ("correct", "正确", 64, "center"),
+            ("accuracy", "正确率", 78, "center"),
+        ):
+            self.tree.heading(column, text=heading, anchor=anchor)
+            self.tree.column(
+                column,
+                width=px(self, width),
+                anchor=anchor,
+                stretch=(column == "chapter"),
+            )
+        self.tree.tag_configure("ok", foreground=T.SUCCESS)
+        self.tree.tag_configure("bad", foreground=T.WARNING)
+        scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+
+        for index, row in enumerate(self.rows):
+            accuracy = int(row.get("accuracy") or 0)
+            self.tree.insert(
+                "",
+                "end",
+                iid=str(index),
+                values=(
+                    row.get("bank_name") or "—",
+                    row.get("chapter") or "未分章节",
+                    row.get("total", 0),
+                    row.get("correct", 0),
+                    f"{accuracy}%",
+                ),
+                tags=("ok" if accuracy >= 60 else "bad",),
+            )
+
+        bottom = tk.Frame(self, bg=T.BG)
+        bottom.pack(fill="x", padx=px(self, 20), pady=px(self, 12))
+        make_button(bottom, "关闭", self.destroy, kind="secondary").pack(side="right")
+
+
 # ---------------------------------------------------------------------------
 # Study window
 # ---------------------------------------------------------------------------
@@ -520,18 +605,19 @@ class StudyWindow(tk.Toplevel):
                 text=material,
                 bg=T.HEADER_BG,
                 fg=T.TEXT,
-                font=ui_font(self, 10),
+                font=T.content_font(self, 10, material),
                 wraplength=px(self, 690),
                 justify="left",
                 anchor="w",
             ).pack(anchor="w", pady=(px(self, 3), 0))
 
+        stem_text = str(question.get("stem", ""))
         tk.Label(
             inner,
-            text=str(question.get("stem", "")),
+            text=stem_text,
             bg=T.SURFACE,
             fg=T.TEXT,
-            font=ui_font(self, 13),
+            font=T.content_font(self, 13, stem_text),
             wraplength=px(self, 720),
             justify="left",
             anchor="w",
@@ -555,12 +641,13 @@ class StudyWindow(tk.Toplevel):
                 pady=px(self, 4),
             )
             key_label.pack(side="left", padx=(px(self, 10), px(self, 6)), pady=px(self, 8))
+            option_text = str(option.get("text", ""))
             text_label = tk.Label(
                 row,
-                text=str(option.get("text", "")),
+                text=option_text,
                 bg=T.SURFACE,
                 fg=T.TEXT,
-                font=ui_font(self, 11),
+                font=T.content_font(self, 11, option_text),
                 justify="left",
                 anchor="w",
                 wraplength=px(self, 630),
@@ -801,14 +888,14 @@ class StudyWindow(tk.Toplevel):
         if self.finished:
             return
         if self.mode == "recite":
-            if messagebox.askyesno("结束背题", "确定结束背题吗？", parent=self, default=messagebox.NO):
+            if messagebox.askyesno("结束背题", "确定结束背题吗？", parent=self):
                 self._finish(save=False)
             return
         total = len(self.questions)
         unanswered = total - self.study.answered_count()
         if self.mode == "exam":
             if unanswered and not messagebox.askyesno(
-                "确认交卷", f"还有 {unanswered} 道题未作答，确定交卷吗？", parent=self, default=messagebox.NO
+                "确认交卷", f"还有 {unanswered} 道题未作答，确定交卷吗？", parent=self
             ):
                 return
             self._finish(save=True)
@@ -816,7 +903,7 @@ class StudyWindow(tk.Toplevel):
         if unanswered and not messagebox.askyesno(
             "结束练习",
             f"还有 {unanswered} 道题未作答，确定结束吗？\n已提交的题目会保存到历史记录与错题本。",
-            parent=self, default=messagebox.NO
+            parent=self
         ):
             return
         self._finish(save=True)
@@ -869,15 +956,15 @@ class StudyWindow(tk.Toplevel):
         if self.finished:
             return
         if self.mode == "exam":
-            if messagebox.askyesno("退出考试", "确定退出吗？本次考试不会保存。", parent=self, default=messagebox.NO):
+            if messagebox.askyesno("退出考试", "确定退出吗？本次考试不会保存。", parent=self):
                 self._finish(save=False)
             return
         if self.mode == "recite":
-            if messagebox.askyesno("退出背题", "确定退出背题吗？", parent=self, default=messagebox.NO):
+            if messagebox.askyesno("退出背题", "确定退出背题吗？", parent=self):
                 self._finish(save=False)
             return
         answer = messagebox.askyesnocancel(
-            "退出练习", "已提交的题目要保存到历史记录与错题本吗？", parent=self, default=messagebox.CANCEL
+            "退出练习", "已提交的题目要保存到历史记录与错题本吗？", parent=self
         )
         if answer is None:
             return
