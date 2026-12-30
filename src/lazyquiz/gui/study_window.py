@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from ..schema import REFERENCE_TYPES, TYPE_LABELS
 from ..study import (
@@ -16,6 +16,7 @@ from ..study import (
     format_question_text,
     summarize,
 )
+from . import dialogs
 from . import theme as T
 from .theme import RoundedCard, apply_icon, bind_click, make_button, make_card, px
 from .theme import font as ui_font
@@ -807,7 +808,7 @@ class StudyWindow(tk.Toplevel):
         if self.finished or self.study.is_submitted(self.idx):
             return
         if not self.study.answer_for(self.idx):
-            messagebox.showinfo("提示", "请至少选择一个选项。", parent=self)
+            dialogs.show_info("提示", "请至少选择一个选项。", parent=self)
             return
         self._submit_current()
 
@@ -815,7 +816,7 @@ class StudyWindow(tk.Toplevel):
         try:
             correct = self.study.submit_answer(self.idx)
         except StudyError as exc:
-            messagebox.showinfo("提示", str(exc), parent=self)
+            dialogs.show_info("提示", str(exc), parent=self)
             return
         self._apply_feedback_styles(correct=correct)
         self._show_feedback(correct=correct)
@@ -888,19 +889,19 @@ class StudyWindow(tk.Toplevel):
         if self.finished:
             return
         if self.mode == "recite":
-            if messagebox.askyesno("结束背题", "确定结束背题吗？", parent=self):
+            if dialogs.ask_yes_no("结束背题", "确定结束背题吗？", parent=self):
                 self._finish(save=False)
             return
         total = len(self.questions)
         unanswered = total - self.study.answered_count()
         if self.mode == "exam":
-            if unanswered and not messagebox.askyesno(
+            if unanswered and not dialogs.ask_yes_no(
                 "确认交卷", f"还有 {unanswered} 道题未作答，确定交卷吗？", parent=self
             ):
                 return
             self._finish(save=True)
             return
-        if unanswered and not messagebox.askyesno(
+        if unanswered and not dialogs.ask_yes_no(
             "结束练习",
             f"还有 {unanswered} 道题未作答，确定结束吗？\n已提交的题目会保存到历史记录与错题本。",
             parent=self
@@ -956,15 +957,20 @@ class StudyWindow(tk.Toplevel):
         if self.finished:
             return
         if self.mode == "exam":
-            if messagebox.askyesno("退出考试", "确定退出吗？本次考试不会保存。", parent=self):
+            if dialogs.ask_yes_no("退出考试", "确定退出吗？本次考试不会保存。", parent=self):
                 self._finish(save=False)
             return
         if self.mode == "recite":
-            if messagebox.askyesno("退出背题", "确定退出背题吗？", parent=self):
+            if dialogs.ask_yes_no("退出背题", "确定退出背题吗？", parent=self):
                 self._finish(save=False)
             return
-        answer = messagebox.askyesnocancel(
-            "退出练习", "已提交的题目要保存到历史记录与错题本吗？", parent=self
+        answer = dialogs.ask_yes_no_cancel(
+            "退出练习",
+            "已提交的题目要保存到历史记录与错题本吗？",
+            parent=self,
+            yes_label="保存",
+            no_label="不保存",
+            cancel_label="取消",
         )
         if answer is None:
             return

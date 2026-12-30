@@ -10,7 +10,7 @@ import threading
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
 
 from .. import __version__
 from ..ai import AIConfig, AIError, config_from_settings, endpoint_url, extract_file_with_ai
@@ -33,6 +33,7 @@ from ..study import (
     sample_exam,
     stored_item_to_question,
 )
+from . import dialogs
 from . import theme as T
 from .study_window import (
     BankPreviewWindow,
@@ -527,7 +528,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         if mode == "wrong":
             wrong_items = self.history.wrong_questions(limit=500)
             if not wrong_items:
-                messagebox.showinfo("提示", "当前没有错题，先去练习吧。", parent=self)
+                dialogs.show_info("提示", "当前没有错题，先去练习吧。", parent=self)
                 return
             questions = [stored_item_to_question(item) for item in wrong_items]
             questions = pick_questions(questions, "wrong", count)
@@ -535,7 +536,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             return
         bank = self._bank_by_file(self.home_selected_bank_file)
         if bank is None:
-            messagebox.showinfo("提示", "请先选择一个题库；如果还没有题库，请到“题库管理”或“导入审校”导入。", parent=self)
+            dialogs.show_info("提示", "请先选择一个题库；如果还没有题库，请到“题库管理”或“导入审校”导入。", parent=self)
             return
         pool = [
             question
@@ -543,7 +544,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             if question.get("type") in OBJECTIVE_TYPES
         ]
         if not pool:
-            messagebox.showinfo(
+            dialogs.show_info(
                 "提示",
                 "这个题库里没有客观题（单选 / 多选 / 判断）。\n主观题与对照题请到“主观题”页面学习。",
                 parent=self,
@@ -551,7 +552,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             return
         pool = filter_by_chapter(pool, self.home_chapter_var.get())
         if not pool:
-            messagebox.showinfo(
+            dialogs.show_info(
                 "提示", "当前章节没有可练习的客观题，请换一个章节或题库。", parent=self
             )
             return
@@ -572,11 +573,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
         record_mode: str | None = None,
     ) -> None:
         if not questions:
-            messagebox.showinfo("提示", "没有可用于本次练习的题目。", parent=self)
+            dialogs.show_info("提示", "没有可用于本次练习的题目。", parent=self)
             return
         existing = getattr(self, "_study_window", None)
         if existing is not None and existing.winfo_exists():
-            messagebox.showinfo("提示", "已有一个练习窗口正在运行，请先完成或关闭它。", parent=self)
+            dialogs.show_info("提示", "已有一个练习窗口正在运行，请先完成或关闭它。", parent=self)
             try:
                 existing.lift()
             except Exception:
@@ -608,7 +609,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         record_mode = meta.get("record_mode", mode)
         if not items:
             if mode != "recite":
-                messagebox.showinfo("提示", "本次没有已提交的作答，未保存记录。", parent=self)
+                dialogs.show_info("提示", "本次没有已提交的作答，未保存记录。", parent=self)
             return
         try:
             self.history.record_attempt(
@@ -620,7 +621,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 int(meta.get("elapsed") or 0),
             )
         except Exception as exc:
-            messagebox.showerror("保存记录失败", f"无法写入历史记录：{exc}", parent=self)
+            dialogs.show_error("保存记录失败", f"无法写入历史记录：{exc}", parent=self)
         if self.current_page == "wrong":
             self._refresh_wrong_page()
         if self.current_page == "history":
@@ -851,15 +852,15 @@ class StudyPagesMixin(SubjectivePagesMixin):
     def _on_start_exam(self) -> None:
         indices = self.exam_bank_list.curselection()
         if not indices:
-            messagebox.showinfo("提示", "请先选择至少一个题库。", parent=self)
+            dialogs.show_info("提示", "请先选择至少一个题库。", parent=self)
             return
         types = {key for key, var in self.exam_type_vars.items() if var.get()}
         if not types:
-            messagebox.showinfo("提示", "请至少勾选一种题型。", parent=self)
+            dialogs.show_info("提示", "请至少勾选一种题型。", parent=self)
             return
         pool, _types, selected_banks = self._exam_pool()
         if not pool:
-            messagebox.showinfo("提示", "所选题库中没有符合题型 / 章节筛选的题目。", parent=self)
+            dialogs.show_info("提示", "所选题库中没有符合题型 / 章节筛选的题目。", parent=self)
             return
         try:
             count = int(str(self.exam_count_var.get()).strip())
@@ -1007,10 +1008,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
             detail = str(exc)
             if lines and len(detail) < 40:
                 detail += "\n" + "\n".join(lines)
-            messagebox.showerror("导入失败", detail, parent=self)
+            dialogs.show_error("导入失败", detail, parent=self)
             return
         except Exception as exc:
-            messagebox.showerror("导入失败", f"无法导入题库：{exc}", parent=self)
+            dialogs.show_error("导入失败", f"无法导入题库：{exc}", parent=self)
             return
         self.home_selected_bank_file = target.name
         self._refresh_banks_page()
@@ -1018,13 +1019,13 @@ class StudyPagesMixin(SubjectivePagesMixin):
             self.bank_tree.selection_set(target.name)
             self.bank_tree.focus(target.name)
         self._update_bank_buttons()
-        messagebox.showinfo("导入成功", f"题库已加入本地题库列表：\n{target}", parent=self)
+        dialogs.show_info("导入成功", f"题库已加入本地题库列表：\n{target}", parent=self)
 
     def _on_delete_bank(self) -> None:
         bank = self._selected_library_bank()
         if bank is None:
             return
-        if not messagebox.askyesno(
+        if not dialogs.ask_yes_no(
             "删除题库",
             f"确定从本地题库列表删除“{bank.name}”吗？\n\n会删除文件：\n{bank.path}\n历史记录与错题本不受影响。",
             parent=self
@@ -1033,14 +1034,14 @@ class StudyPagesMixin(SubjectivePagesMixin):
         try:
             self.library.remove(bank.path)
         except Exception as exc:
-            messagebox.showerror("删除失败", str(exc), parent=self)
+            dialogs.show_error("删除失败", str(exc), parent=self)
             return
         self._refresh_banks_page()
 
     def _on_view_bank_questions(self) -> None:
         bank = self._selected_library_bank()
         if bank is None:
-            messagebox.showinfo("提示", "请先选择一个题库。", parent=self)
+            dialogs.show_info("提示", "请先选择一个题库。", parent=self)
             return
         BankPreviewWindow(self, bank)
 
@@ -1048,7 +1049,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         try:
             open_folder(self.library.banks_dir)
         except Exception as exc:
-            messagebox.showerror("无法打开文件夹", str(exc), parent=self)
+            dialogs.show_error("无法打开文件夹", str(exc), parent=self)
 
     def _on_show_bank_errors(self) -> None:
         if not self.invalid_banks:
@@ -1059,7 +1060,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             parts.append(f"· {path.name}：{first}")
         if len(self.invalid_banks) > 8:
             parts.append(f"…… 另有 {len(self.invalid_banks) - 8} 个文件")
-        messagebox.showwarning("题库文件格式错误", "\n".join(parts), parent=self)
+        dialogs.show_warning("题库文件格式错误", "\n".join(parts), parent=self)
 
     def _on_go_review_import(self) -> None:
         self.show_page("review")
@@ -1252,9 +1253,9 @@ class StudyPagesMixin(SubjectivePagesMixin):
     def _on_wrong_practice(self) -> None:
         if not self._wrong_items:
             if self._wrong_all_items:
-                messagebox.showinfo("提示", "当前筛选条件下没有错题，请调整题库 / 章节筛选。", parent=self)
+                dialogs.show_info("提示", "当前筛选条件下没有错题，请调整题库 / 章节筛选。", parent=self)
             else:
-                messagebox.showinfo("提示", "现在没有错题，先去练习吧。", parent=self)
+                dialogs.show_info("提示", "现在没有错题，先去练习吧。", parent=self)
             return
         questions = [stored_item_to_question(item) for item in self._wrong_items]
         questions = pick_questions(questions, "wrong", 0)
@@ -1402,10 +1403,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
         try:
             rows = self.history.chapter_stats()
         except Exception as exc:
-            messagebox.showerror("读取失败", f"无法读取章节统计：{exc}", parent=self)
+            dialogs.show_error("读取失败", f"无法读取章节统计：{exc}", parent=self)
             return
         if not rows:
-            messagebox.showinfo("提示", "还没有作答记录，先去练习吧。", parent=self)
+            dialogs.show_info("提示", "还没有作答记录，先去练习吧。", parent=self)
             return
         existing = getattr(self, "_chapter_stats_window", None)
         try:
@@ -1424,10 +1425,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
             attempt_id = int(selection[0])
             items = self.history.get_items(attempt_id)
         except Exception as exc:
-            messagebox.showerror("读取失败", str(exc), parent=self)
+            dialogs.show_error("读取失败", str(exc), parent=self)
             return
         if not items:
-            messagebox.showinfo("提示", "这条记录里没有题目。", parent=self)
+            dialogs.show_info("提示", "这条记录里没有题目。", parent=self)
             return
         attempt = next((a for a in self._attempts if int(a["id"]) == attempt_id), {})
         stamp = str(attempt.get("finished_at") or "").replace("T", " ")[:16]
@@ -1802,7 +1803,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
 
         scale = T.set_font_scale(scale)
         if self._scanning:
-            messagebox.showinfo("提示", "正在处理文档，请稍候再调整字号。", parent=self)
+            dialogs.show_info("提示", "正在处理文档，请稍候再调整字号。", parent=self)
             self._refresh_theme_controls()
             return False
         study = getattr(self, "_study_window", None)
@@ -1816,7 +1817,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         except Exception:
             subjective_open = False
         if study_open or subjective_open:
-            messagebox.showinfo("提示", "请先结束当前练习 / 考试 / 主观题窗口，再调整字号。", parent=self)
+            dialogs.show_info("提示", "请先结束当前练习 / 考试 / 主观题窗口，再调整字号。", parent=self)
             T.set_font_scale(self.settings.font_scale)
             self._refresh_theme_controls()
             return False
@@ -1835,7 +1836,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
 
         mode = "dark" if str(mode).strip().lower() == "dark" else "light"
         if self._scanning:
-            messagebox.showinfo("提示", "正在处理文档，请稍候再切换主题。", parent=self)
+            dialogs.show_info("提示", "正在处理文档，请稍候再切换主题。", parent=self)
             self._refresh_theme_controls()
             return False
         study = getattr(self, "_study_window", None)
@@ -1849,7 +1850,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         except Exception:
             subjective_open = False
         if study_open or subjective_open:
-            messagebox.showinfo("提示", "请先结束当前练习 / 考试 / 主观题窗口，再切换主题。", parent=self)
+            dialogs.show_info("提示", "请先结束当前练习 / 考试 / 主观题窗口，再切换主题。", parent=self)
             self._refresh_theme_controls()
             return False
         if mode == T.current_theme() and self.settings.theme_mode == mode:
@@ -1935,7 +1936,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         try:
             open_folder(folder)
         except Exception as exc:
-            messagebox.showerror("无法打开文件夹", str(exc), parent=self)
+            dialogs.show_error("无法打开文件夹", str(exc), parent=self)
 
     def _collect_settings_from_ui(self) -> AppSettings:
         settings = AppSettings.from_dict(self.settings.to_dict())
@@ -1964,18 +1965,18 @@ class StudyPagesMixin(SubjectivePagesMixin):
         settings = self._collect_settings_from_ui()
         active = settings.active_ai()
         if not active["base_url"] or not active["model"]:
-            messagebox.showwarning("提示", "当前默认使用的 AI 后端需要填写接口地址和模型名称。", parent=self)
+            dialogs.show_warning("提示", "当前默认使用的 AI 后端需要填写接口地址和模型名称。", parent=self)
             return
         if settings.ai_backend == "online" and not active["api_key"]:
-            messagebox.showwarning("提示", "已选择在线 API，请先填写 API Key。", parent=self)
+            dialogs.show_warning("提示", "已选择在线 API，请先填写 API Key。", parent=self)
             return
         try:
             settings.save(self.data_dir / "settings.json")
         except Exception as exc:
-            messagebox.showerror("保存失败", f"无法写入设置文件：{exc}", parent=self)
+            dialogs.show_error("保存失败", f"无法写入设置文件：{exc}", parent=self)
             return
         self.settings = settings
-        messagebox.showinfo("已保存", "设置已保存到本机。", parent=self)
+        dialogs.show_info("已保存", "设置已保存到本机。", parent=self)
 
     def _test_ai_backend(self, backend: str) -> None:
         settings = self._collect_settings_from_ui()
@@ -2006,7 +2007,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             if backend == "online" and not config.api_key.strip():
                 raise AIError("未填写 API Key。")
         except AIError as exc:
-            messagebox.showwarning("提示", str(exc), parent=self)
+            dialogs.show_warning("提示", str(exc), parent=self)
             return
         button.configure(state="disabled", text="测试中…")
         result_queue: queue.Queue = queue.Queue()
@@ -2030,13 +2031,13 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 return
             button.configure(state="normal", text="测试本地连接" if backend == "local" else "测试在线连接")
             if kind == "ok":
-                messagebox.showinfo(
+                dialogs.show_info(
                     "连接成功",
                     "接口可以正常调用。\n\n模型返回：" + " ".join(str(payload).split())[:80],
                     parent=self,
                 )
             else:
-                messagebox.showerror("连接失败", str(payload), parent=self)
+                dialogs.show_error("连接失败", str(payload), parent=self)
 
         self.after(100, poll)
 
@@ -2056,11 +2057,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
             if active["backend"] == "online" and not active["api_key"]:
                 raise AIError("在线 API 尚未填写 API Key，请到“设置”页配置。")
         except AIError as exc:
-            if messagebox.askyesno("AI 尚未配置", f"{exc}\n\n现在去设置页配置吗？", parent=self):
+            if dialogs.ask_yes_no("AI 尚未配置", f"{exc}\n\n现在去设置页配置吗？", parent=self):
                 self.show_page("settings")
             return
         if active["backend"] == "online":
-            if not messagebox.askyesno(
+            if not dialogs.ask_yes_no(
                 "使用在线 API 识别？",
                 "将把所选文档的文字发送到：\n"
                 f"{active['base_url']}\n模型：{active['model']}\n\n"

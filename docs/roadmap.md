@@ -181,6 +181,13 @@
 - **内容字体**：`theme.content_font_family()`：纯代码 → Consolas，纯公式符号 → Cambria Math，中文保持 YaHei。
 - **测试**：新增 `tests/test_second_batch.py`（12 用例），核心 203 passed / 2 skipped；GUI 测试覆盖统计卡 / 章节统计 / 填空与数值批改。
 
+### v0.9.1 — 自绘对话框，彻底移除自动焦点（已完成，2026-12-30）
+
+- 反馈：v0.9.0 移除 `default=` 后，Windows 原生 MessageBox 仍会自动聚焦首按钮（结束考试跳到“是(Y)”）。
+- 方案：`gui/dialogs.py` 自绘 `MessageDialog`（圆角卡片、图标徽标、消息文本、`RoundedButton` 按钮）。所有原生 `messagebox.*` 调用全部替换为 `dialogs.show_info / show_warning / show_error / ask_yes_no / ask_yes_no_cancel`。
+- 约束：无默认按钮、`takefocus=0`、不调用 `focus_set` / `focus_force`、不绑定 Enter/Space 默认确认、不移动鼠标；仅 Esc 取消。`focus_get()` 为对话框本身而非按钮。
+- 测试：GUI mocks 迁移至 `lazyquiz.gui.dialogs.*`；新增源码不变量测试禁止 `messagebox.` / `default=messagebox` / `focus_force` 回归；核心 203 passed / 2 skipped，GUI 通过。
+
 ### 可扩展题型与离线理科题（v0.7 讨论记录，未排期）
 
 - **英语翻译 / 填空**：已经用 `translation` / `cloze` 纳入对照卡片框架——不需要新的判分引擎：题干显示原文，揭晓后直接对照参考译文 / 参考答案，支持关键词提示与自评；若未来要做逐空自动批改，可在 `cloze` 上引入确定性的多空答案数组（支持 `|` 等价答案与大小写 / 标点规范化），仍不需要模型。翻译的自动评分（BLEU / 相似度）对期末自测意义有限且容易误导，暂不做。

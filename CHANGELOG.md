@@ -2,6 +2,23 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.1] - 2026-12-30
+
+### Fixed
+
+- **系统 messagebox 仍会自动聚焦“是(Y)”/首个按钮**：即使移除了 `default=`，Windows 原生 MessageBox 仍会默认聚焦第一个按钮（结束考试时跳到“是(Y)”）。现新增 `gui/dialogs.py` 自绘对话框（`MessageDialog` / `ask_yes_no` / `ask_yes_no_cancel` / `show_info` / `show_warning` / `show_error`）：
+  - 全部确认、提示、警告、错误弹窗替换原生 messagebox（退出练习、结束练习、交卷、退出考试、删除题库、AI 配置提示、保存/导出提示等）；
+  - 按钮使用 Canvas `RoundedButton`（`takefocus=0`），不指定默认按钮，不调用 `focus_set` / `focus_force`，按钮无焦点环 / 默认高亮；
+  - 不绑定 Enter / 空格默认确认，只保留 `Esc` 取消；鼠标指针完全不动，需要用户明确点击按钮；
+  - 对话框以圆角卡片 + 图标徽标 + 消息文本 + 圆角按钮呈现，自动居中于父窗口并适配深浅主题 / 字号；关闭时恢复父窗口原有的 grab 状态（不抢焦点）；
+  - 退出练习三选一按钮文案改为「保存 / 不保存 / 取消」。
+- 测试全部改为 patch `lazyquiz.gui.dialogs.*`；`test_second_batch.py` 增加源码不变量：GUI 中不得再出现 `messagebox.`、`default=messagebox`、`focus_force`。
+- 版本号统一更新到 0.9.1。
+
+### Tests
+
+- 核心测试 **203 passed, 2 skipped**；可选 GUI 集成测试通过；手动检查自绘确认对话框（`focus_get()` 为对话框本身而非按钮，两个按钮 `takefocus=0`，无焦点高亮）。
+
 ## [0.9.0] - 2026-12-30
 
 第二批功能与体验升级。

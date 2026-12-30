@@ -16,7 +16,7 @@ import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
 from tkinter import font as tkfont
 
 from .. import __version__
@@ -35,6 +35,7 @@ from ..schema import (
 )
 from ..settings import AppSettings
 from ..storage import example_path, resolve_data_dir, safe_filename
+from . import dialogs
 from . import theme as T
 from .study_pages import StudyPagesMixin
 from .study_window import ScrollArea
@@ -1235,7 +1236,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
     def _confirm_discard(self) -> bool:
         if self.session is not None and self.session.dirty:
-            return messagebox.askyesno(
+            return dialogs.ask_yes_no(
                 "尚未保存",
                 "当前题库还有尚未保存为 JSON 的修改。\n继续操作将丢弃这些未导出的修改，确定继续吗？",
                 parent=self
@@ -1311,13 +1312,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
     def _finish_scan_error(self, message: str) -> None:
         self._update_toolbar_state()
         self._set_status(self._default_status())
-        messagebox.showerror("无法读取文档", message, parent=self)
+        dialogs.show_error("无法读取文档", message, parent=self)
 
     def _finish_scan_success(self, result: ExtractionResult) -> None:
         if not result.questions:
             lines = [f"· {issue.message}" for issue in result.issues[:5]]
             detail = "\n".join(lines) if lines else "文档中没有找到符合格式的题目。"
-            messagebox.showwarning(
+            dialogs.show_warning(
                 "没有识别到题目",
                 "没有从这份文档中识别到任何题目。\n\n"
                 f"{detail}\n\n"
@@ -1982,7 +1983,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             )
         blanks = build_cloze_blanks(question.stem, question.reference_answer)
         if not blanks:
-            messagebox.showinfo(
+            dialogs.show_info(
                 "无法自动拆分",
                 "无法根据题干中的空数（____ / （ ） / 【 】）与参考答案自动拆分。\n"
                 "请确认题干含空标记，且参考答案的换行或“；”分隔项数与空数一致，或手动添加空。",
@@ -2032,10 +2033,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         if hasattr(self, "reference_text"):
             question.reference_answer = self.reference_text.get("1.0", "end-1c").replace("\r\n", "\n").rstrip()
         if not question.reference_answer.strip():
-            messagebox.showinfo("提示", "参考答案为空，没有可提取的要点。", parent=self)
+            dialogs.show_info("提示", "参考答案为空，没有可提取的要点。", parent=self)
             return
         if question.answer_points:
-            if not messagebox.askyesno(
+            if not dialogs.ask_yes_no(
                 "重新提取要点？",
                 "将根据当前参考答案重新拆分要点并提取关键词，覆盖现有要点和关键词。\n\n继续吗？",
                 parent=self,
@@ -2278,7 +2279,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             lines = [f"· {issue.message}" for issue in errors[:8]]
             if len(errors) > 8:
                 lines.append(f"…… 另有 {len(errors) - 8} 条")
-            messagebox.showerror(
+            dialogs.show_error(
                 "还不能保存",
                 "下面这些结构问题需要先修正：\n\n" + "\n".join(lines),
                 parent=self,
@@ -2300,7 +2301,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             detail = f"还有 {len(issues)} 条待处理提示"
             if missing:
                 detail += f"，其中 {missing} 道客观题还没有答案"
-            if not messagebox.askyesno(
+            if not dialogs.ask_yes_no(
                 "保存为草稿？",
                 f"{detail}。\n\n现在保存的是草稿（不会加入题库列表），之后还可以继续修改；"
                 "也可以先返回把提示处理完。\n\n仍要保存吗？",
@@ -2330,7 +2331,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         except OSError:
             parent_is_banks = target_path.parent == self.library.banks_dir
         if parent_is_banks and not complete:
-            messagebox.showerror(
+            dialogs.show_error(
                 "还不能加入题库",
                 "当前还有待处理提示，不能直接保存到题库文件夹。\n"
                 "请先处理完全部提示，或选择其他位置保存为草稿。",
@@ -2340,10 +2341,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         try:
             saved = session.save(target_path)
         except SaveValidationError as exc:
-            messagebox.showerror("保存失败", str(exc), parent=self)
+            dialogs.show_error("保存失败", str(exc), parent=self)
             return
         except OSError as exc:
-            messagebox.showerror("保存失败", f"无法写入文件：\n{exc}", parent=self)
+            dialogs.show_error("保存失败", f"无法写入文件：\n{exc}", parent=self)
             return
         self._refresh_all()
         note = ""
@@ -2370,7 +2371,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 + (f"，其中无答案卡片 {counts['no_answer_cards']} 张" if counts.get("no_answer_cards") else "")
                 + "）"
             )
-        messagebox.showinfo(
+        dialogs.show_info(
             "保存成功",
             f"已保存到：\n{saved}\n\n{breakdown}。{note}",
             parent=self,
@@ -2386,7 +2387,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 self._scan_cancel_event.set()
         study = getattr(self, "_study_window", None)
         if study is not None and study.winfo_exists():
-            if not messagebox.askyesno(
+            if not dialogs.ask_yes_no(
                 "正在练习", "还有正在进行的练习 / 考试窗口，确定退出吗？", parent=self
             ):
                 return
@@ -2396,12 +2397,12 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         except Exception:
             subjective_open = False
         if subjective_open:
-            if not messagebox.askyesno(
+            if not dialogs.ask_yes_no(
                 "正在学习主观题", "还有正在进行的主观题窗口，确定退出吗？", parent=self
             ):
                 return
         if self.session is not None and self.session.dirty:
-            if not messagebox.askyesno(
+            if not dialogs.ask_yes_no(
                 "尚未保存",
                 "还有尚未保存为 JSON 的修改，确定退出吗？",
                 parent=self
@@ -2526,7 +2527,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             pass
         try:
-            messagebox.showerror(
+            dialogs.show_error(
                 "程序出错",
                 "程序遇到错误，详情已写入数据目录的 crash.log：\n\n" + details[-900:],
                 parent=app,

@@ -82,8 +82,8 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         out = tmp_path / "saved.json"
         with (
             mock.patch("lazyquiz.gui.app.filedialog.asksaveasfilename", return_value=str(out)),
-            mock.patch("lazyquiz.gui.app.messagebox.showinfo") as show_info,
-            mock.patch("lazyquiz.gui.app.messagebox.askyesno", return_value=True),
+            mock.patch("lazyquiz.gui.dialogs.show_info") as show_info,
+            mock.patch("lazyquiz.gui.dialogs.ask_yes_no", return_value=True),
         ):
             app._on_save()
         assert out.exists()
@@ -402,7 +402,7 @@ def test_gui_review_then_study_flow(tmp_path: Path):
                 "lazyquiz.gui.subjective_pages.filedialog.asksaveasfilename",
                 return_value=str(html_out),
             ),
-            mock.patch("lazyquiz.gui.subjective_pages.messagebox.showinfo") as export_info,
+            mock.patch("lazyquiz.gui.dialogs.show_info") as export_info,
         ):
             app._on_export_subjective("html")
         assert html_out.exists() and export_info.called
@@ -416,7 +416,7 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         app._on_subjective_filter_changed()
         app.update()
         # The earlier type-switch left the original review draft dirty.
-        with mock.patch("lazyquiz.gui.app.messagebox.askyesno", return_value=True):
+        with mock.patch("lazyquiz.gui.dialogs.ask_yes_no", return_value=True):
             app._on_edit_subjective_bank()
         app.update()
         assert app.current_page == "review"
@@ -433,8 +433,8 @@ def test_gui_review_then_study_flow(tmp_path: Path):
             mock.patch(
                 "lazyquiz.gui.app.filedialog.asksaveasfilename", return_value=str(subj_path)
             ),
-            mock.patch("lazyquiz.gui.app.messagebox.showinfo") as save_info,
-            mock.patch("lazyquiz.gui.app.messagebox.askyesno", return_value=True),
+            mock.patch("lazyquiz.gui.dialogs.show_info") as save_info,
+            mock.patch("lazyquiz.gui.dialogs.ask_yes_no", return_value=True),
         ):
             app._on_save()
         assert save_info.called

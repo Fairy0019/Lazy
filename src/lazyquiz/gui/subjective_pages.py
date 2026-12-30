@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as _dt
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
 
 from ..cards import (
     SCOPE_ALL,
@@ -25,6 +25,7 @@ from ..review import session_from_bank_file
 from ..schema import REFERENCE_TYPES
 from ..storage import safe_filename
 from ..study import ALL_CHAPTERS
+from . import dialogs
 from . import theme as T
 from .subjective_window import SubjectiveCardWindow
 from .theme import (
@@ -751,13 +752,13 @@ class SubjectivePagesMixin:
         _base, items = self._collect_subjective_deck(scope)
         if not items:
             if mode == "review":
-                messagebox.showinfo(
+                dialogs.show_info(
                     "待巩固里还没有卡片",
                     "先在 B 回忆自评中把“不会”或“模糊”的卡片标出来，它们会进入待巩固。",
                     parent=self,
                 )
             else:
-                messagebox.showinfo("提示", "当前筛选条件下没有可学习的卡片。", parent=self)
+                dialogs.show_info("提示", "当前筛选条件下没有可学习的卡片。", parent=self)
             return
         self._open_subjective_window(mode, items)
 
@@ -781,7 +782,7 @@ class SubjectivePagesMixin:
         if existing is not None:
             try:
                 if existing.winfo_exists():
-                    messagebox.showinfo(
+                    dialogs.show_info(
                         "提示", "已有一个主观题窗口正在运行，请先完成或关闭它。", parent=self
                     )
                     existing.lift()
@@ -835,7 +836,7 @@ class SubjectivePagesMixin:
     def _on_edit_subjective_bank(self) -> None:
         target = self._subjective_edit_target()
         if target is None:
-            messagebox.showinfo(
+            dialogs.show_info(
                 "请选择题库",
                 "请先在左上角“题库”下拉框选择一个题库，或在列表中选中一张卡片，"
                 "再点击“编辑题库…”。",
@@ -847,7 +848,7 @@ class SubjectivePagesMixin:
         try:
             session = session_from_bank_file(target)
         except Exception as exc:
-            messagebox.showerror("无法编辑题库", f"无法读取题库文件：\n{exc}", parent=self)
+            dialogs.show_error("无法编辑题库", f"无法读取题库文件：\n{exc}", parent=self)
             return
         self.session = session
         self.current_index = -1
@@ -895,7 +896,7 @@ class SubjectivePagesMixin:
             return
         items = list(getattr(self, "_subjective_items", []))
         if not items:
-            messagebox.showinfo("提示", "当前列表没有可导出的卡片。", parent=self)
+            dialogs.show_info("提示", "当前列表没有可导出的卡片。", parent=self)
             return
         label, extension, pattern = EXPORT_FORMATS[fmt]
         bank_name = self.subjective_bank_var.get().strip()
@@ -917,10 +918,10 @@ class SubjectivePagesMixin:
         try:
             saved = write_export(items, target, fmt=fmt, title=title)
         except OSError as exc:
-            messagebox.showerror("导出失败", f"无法写入文件：\n{exc}", parent=self)
+            dialogs.show_error("导出失败", f"无法写入文件：\n{exc}", parent=self)
             return
         extra = "\n\nHTML 文件可直接在浏览器中打印或另存为 PDF。" if fmt == "html" else ""
-        messagebox.showinfo(
+        dialogs.show_info(
             "导出成功",
             f"已导出 {len(items)} 张卡片（{label}）：\n{saved}{extra}",
             parent=self,

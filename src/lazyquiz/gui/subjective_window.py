@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import tkinter as tk
 from tkinter import font as tkfont
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from ..auto_grade import (
     format_numeric_expected,
@@ -22,6 +22,7 @@ from ..cards import (
     type_display_label,
 )
 from ..reference import coverage_for_points
+from . import dialogs
 from . import theme as T
 from .study_window import ScrollArea, fit_window
 from .theme import RoundedEntry, apply_icon, make_button, make_card
@@ -950,7 +951,7 @@ class SubjectiveCardWindow(tk.Toplevel):
                 intervals=self.intervals,
             )
         except Exception as exc:
-            messagebox.showerror("保存进度失败", f"无法保存自评：{exc}", parent=self)
+            dialogs.show_error("保存进度失败", f"无法保存自评：{exc}", parent=self)
             return
         self.ratings[self.index] = rating
         self.questions[self.index] = merge_progress_into_item(
