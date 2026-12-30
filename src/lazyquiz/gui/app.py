@@ -118,10 +118,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.subjective_deck = SubjectiveDeck(self.data_dir / "history.db")
         self.settings = AppSettings.load(self.data_dir / "settings.json")
         T.apply_theme(self.settings.theme_mode)
+        T.set_font_scale(self.settings.font_scale)
+        self.font_scale = T.get_font_scale()
         self.banks: list = []
         self.invalid_banks: list = []
         self.home_selected_bank_file: str | None = None
         self._exam_preselect_file: str | None = None
+        self._exam_preselect_chapter: str | None = None
         self._study_window = None
         self._subjective_window = None
         self._result_window = None
@@ -204,7 +207,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             return "TkDefaultFont"
 
     def _font(self, size: int = 10, *styles: str) -> tuple:
-        return (self.family, size, *styles)
+        return (self.family, T.scaled_size(size), *styles)
 
     # -- style -------------------------------------------------------------
 
@@ -322,7 +325,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         )
         style.configure(
             "Treeview",
-            rowheight=self._px(29),
+            rowheight=int(round(self._px(32) * T.get_font_scale())),
             font=self._font(9),
             background=T.SURFACE,
             fieldbackground=T.SURFACE,
@@ -753,8 +756,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         frame = tk.Frame(self.editor_card, bg=T.SURFACE)
         frame.grid(row=0, column=0, sticky="nsew", padx=self._px(18), pady=self._px(14))
         frame.grid_columnconfigure(8, weight=1)
-        frame.grid_rowconfigure(4, weight=0)
-        frame.grid_rowconfigure(6, weight=1)
+        frame.grid_rowconfigure(6, weight=0)
+        frame.grid_rowconfigure(8, weight=1)
         self.editor_frame = frame
 
         # Row 0: position + status + navigation -------------------------
@@ -816,12 +819,52 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.chapter_entry = RoundedEntry(meta, textvariable=self.chapter_var, font=self._font(10))
         self.chapter_entry.pack(side="left", fill="x", expand=True)
 
-        # Row 3-4: stem -------------------------------------------------
+        # Row 3-4: shared material (objective questions only) ------------
+        self.material_label = tk.Label(
+            frame,
+            text="材料（可选，同组题共用 / 阅读段落）",
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(9),
+            anchor="w",
+        )
+        self.material_label.grid(
+            row=3, column=0, columnspan=10, sticky="w", pady=(self._px(6), self._px(3))
+        )
+        material_box = tk.Frame(frame, bg=T.SURFACE)
+        material_box.grid(row=4, column=0, columnspan=10, sticky="ew")
+        material_box.grid_columnconfigure(0, weight=1)
+        self.material_box = material_box
+        self.material_text = tk.Text(
+            material_box,
+            height=2,
+            wrap="char",
+            font=self._font(10),
+            bg=T.SURFACE,
+            fg=T.TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=T.BORDER,
+            highlightcolor=T.PRIMARY,
+            padx=self._px(8),
+            pady=self._px(5),
+            undo=True,
+        )
+        self.material_text.grid(row=0, column=0, sticky="ew")
+        material_scroll = ttk.Scrollbar(
+            material_box, orient="vertical", command=self.material_text.yview
+        )
+        self.material_text.configure(yscrollcommand=material_scroll.set)
+        material_scroll.grid(row=0, column=1, sticky="ns")
+        self.material_text.bind("<<Modified>>", self._on_material_modified)
+
+        # Row 5-6: stem -------------------------------------------------
         tk.Label(frame, text="题干", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w").grid(
-            row=3, column=0, columnspan=10, sticky="w", pady=(self._px(8), self._px(3))
+            row=5, column=0, columnspan=10, sticky="w", pady=(self._px(8), self._px(3))
         )
         stem_box = tk.Frame(frame, bg=T.SURFACE)
-        stem_box.grid(row=4, column=0, columnspan=10, sticky="nsew")
+        stem_box.grid(row=6, column=0, columnspan=10, sticky="nsew")
         stem_box.grid_rowconfigure(0, weight=1)
         stem_box.grid_columnconfigure(0, weight=1)
         self.stem_text = tk.Text(
@@ -846,9 +889,9 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         stem_scroll.grid(row=0, column=1, sticky="ns")
         self.stem_text.bind("<<Modified>>", self._on_stem_modified)
 
-        # Row 5-7: options ----------------------------------------------
+        # Row 7-8: options ----------------------------------------------
         opt_head = tk.Frame(frame, bg=T.SURFACE)
-        opt_head.grid(row=5, column=0, columnspan=10, sticky="ew", pady=(self._px(10), self._px(4)))
+        opt_head.grid(row=7, column=0, columnspan=10, sticky="ew", pady=(self._px(10), self._px(4)))
         self.options_title_label = tk.Label(
             opt_head, text="选项与答案", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
         )
@@ -863,17 +906,17 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.add_option_btn.pack(side="right")
 
         options_box = tk.Frame(frame, bg=T.SURFACE)
-        options_box.grid(row=6, column=0, columnspan=10, sticky="nsew")
+        options_box.grid(row=8, column=0, columnspan=10, sticky="nsew")
         options_box.grid_rowconfigure(0, weight=1)
         options_box.grid_columnconfigure(0, weight=1)
         self.options_frame = options_box
 
-        # Row 7: analysis -----------------------------------------------
+        # Row 9-10: analysis --------------------------------------------
         tk.Label(frame, text="解析（可选）", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w").grid(
-            row=7, column=0, columnspan=10, sticky="sw", pady=(self._px(12), self._px(3))
+            row=9, column=0, columnspan=10, sticky="sw", pady=(self._px(12), self._px(3))
         )
         analysis_box = tk.Frame(frame, bg=T.SURFACE)
-        analysis_box.grid(row=8, column=0, columnspan=10, sticky="ew")
+        analysis_box.grid(row=10, column=0, columnspan=10, sticky="ew")
         analysis_box.grid_columnconfigure(0, weight=1)
         self.analysis_text = tk.Text(
             analysis_box,
@@ -894,9 +937,9 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.analysis_text.grid(row=0, column=0, sticky="ew")
         self.analysis_text.bind("<<Modified>>", self._on_analysis_modified)
 
-        # Row 9: bottom actions ------------------------------------------
+        # Row 11: bottom actions -----------------------------------------
         bottom = tk.Frame(frame, bg=T.SURFACE)
-        bottom.grid(row=9, column=0, columnspan=10, sticky="ew", pady=(self._px(10), 0))
+        bottom.grid(row=11, column=0, columnspan=10, sticky="ew", pady=(self._px(10), 0))
         tk.Label(
             bottom,
             text="修改会立即写入当前草稿；完成后点击右上角“保存为 JSON…”。",
@@ -1098,6 +1141,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                         [
                             question.stem,
                             question.chapter,
+                            question.material,
                             question.category,
                             question.reference_answer,
                             " ".join(o.text for o in question.options),
@@ -1384,11 +1428,19 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         try:
             self.qtype_var.set(question.type)
             self.chapter_var.set(question.chapter)
+            self._set_text(self.material_text, question.material)
+            if question.type in REFERENCE_TYPES:
+                self.material_label.grid_remove()
+                self.material_box.grid_remove()
+            else:
+                self.material_label.grid()
+                self.material_box.grid()
             self._set_text(self.stem_text, question.stem)
             self._set_text(self.analysis_text, question.analysis)
             self._build_options_editor(question)
         finally:
             self._loading = False
+            self.material_text.edit_modified(False)
             self.stem_text.edit_modified(False)
             self.analysis_text.edit_modified(False)
         self._update_editor_header()
@@ -1861,6 +1913,20 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             return
         self.session.questions[self.current_index].chapter = self.chapter_var.get().strip()
         self._mark_edited()
+
+    def _on_material_modified(self, _event=None) -> None:
+        if self._loading or self.session is None or self.current_index < 0:
+            try:
+                self.material_text.edit_modified(False)
+            except Exception:
+                pass
+            return
+        self.material_text.edit_modified(False)
+        value = self.material_text.get("1.0", "end-1c").strip()
+        question = self.session.questions[self.current_index]
+        if question.material != value:
+            question.material = value
+            self._mark_edited()
 
     def _on_stem_modified(self, _event=None) -> None:
         if self._loading or self.session is None or self.current_index < 0:

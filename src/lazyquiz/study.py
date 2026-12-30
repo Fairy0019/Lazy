@@ -46,6 +46,32 @@ def pick_questions(
     return items
 
 
+ALL_CHAPTERS = "全部章节"
+
+
+def chapters_for(questions: Iterable[dict], *, types: Iterable[str] | None = None) -> list[str]:
+    """Ordered unique non-empty chapter names from a question list."""
+
+    allowed = set(types) if types is not None else None
+    chapters: list[str] = []
+    for question in questions:
+        if allowed is not None and question.get("type") not in allowed:
+            continue
+        chapter = str(question.get("chapter") or "").strip()
+        if chapter and chapter not in chapters:
+            chapters.append(chapter)
+    return chapters
+
+
+def filter_by_chapter(questions: Iterable[dict], chapter: str | None) -> list[dict]:
+    """Keep questions from one chapter; empty / 全部章节 means no filtering."""
+
+    name = str(chapter or "").strip()
+    if not name or name == ALL_CHAPTERS:
+        return list(questions)
+    return [question for question in questions if str(question.get("chapter") or "").strip() == name]
+
+
 def sample_exam(
     pool: Iterable[dict],
     count: int,
@@ -103,8 +129,12 @@ def format_question_text(
         head += f" {question['chapter']}"
     if question.get("bank_name"):
         head += f"  ·  {question['bank_name']}"
+    material = str(question.get("material") or "").strip()
     if qtype in REFERENCE_TYPES:
-        lines = [head, str(question.get("stem", "")), ""]
+        lines = [head]
+        if material:
+            lines.extend(["材料：", material, ""])
+        lines.extend([str(question.get("stem", "")), ""])
         reference = str(question.get("reference_answer") or "").strip()
         if reference:
             lines.append("参考答案：")
@@ -115,7 +145,10 @@ def format_question_text(
             lines.append("")
             lines.append("解析：" + str(question["analysis"]))
         return "\n".join(lines)
-    lines = [head, str(question.get("stem", "")), ""]
+    lines = [head]
+    if material:
+        lines.extend(["材料：", material, ""])
+    lines.extend([str(question.get("stem", "")), ""])
     for option in question.get("options") or []:
         lines.append(f"{option.get('key', '?')}. {option.get('text', '')}")
     if show_answer:
@@ -155,6 +188,7 @@ def grade_items(questions: list[dict], answers: dict[int, list[str]]) -> list[di
                 "answer": list(question.get("answer", [])),
                 "analysis": question.get("analysis", ""),
                 "chapter": question.get("chapter", ""),
+                "material": question.get("material", ""),
                 "bank_name": question.get("bank_name", ""),
                 "user_answer": user,
                 "is_correct": is_correct_answer(question, user),
@@ -174,6 +208,7 @@ def stored_item_to_question(item: dict) -> dict:
         "answer": list(item.get("answer") or []),
         "analysis": item.get("analysis", ""),
         "chapter": item.get("chapter", ""),
+        "material": item.get("material", ""),
         "bank_name": item.get("bank_name", ""),
     }
     if question["type"] == "judge" and not question["options"]:

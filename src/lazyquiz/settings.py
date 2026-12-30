@@ -25,6 +25,8 @@ class AppSettings:
     exam_count: int = 20
     exam_minutes: int = 0
     theme_mode: str = "light"  # "light" or "dark"
+    # UI font scale: 0.9 (小) / 1.0 (标准) / 1.1 (大) / 1.2 (特大)
+    font_scale: float = 1.0
     # Subjective / reference-card spaced revisit intervals (days).
     subjective_intervals: list[int] = field(default_factory=lambda: list(DEFAULT_INTERVALS))
     # Cram mode ignores due dates so every card can be practised any time.
@@ -50,6 +52,15 @@ class AppSettings:
             elif name == "subjective_cram":
                 if isinstance(value, bool):
                     settings.subjective_cram = value
+            elif name == "font_scale":
+                if isinstance(value, bool):
+                    continue
+                try:
+                    scale = round(float(value), 2)
+                except (TypeError, ValueError):
+                    continue
+                if scale in (0.9, 1.0, 1.1, 1.2):
+                    settings.font_scale = scale
             elif name in int_fields:
                 if isinstance(value, bool):
                     continue

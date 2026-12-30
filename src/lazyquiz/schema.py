@@ -10,7 +10,7 @@ from typing import Any
 from .diagnostics import Issue
 
 SCHEMA_VERSION = "1.0"
-GENERATOR = "lazyquiz 0.7.6"
+GENERATOR = "lazyquiz 0.8.0"
 OBJECTIVE_TYPES = ("single", "multiple", "judge")
 # Reference-answer cards: no automatic grading; show / recall / self-assess.
 # "reference" is the generic catch-all for future direct-compare types
@@ -49,6 +49,7 @@ class Question:
     answer: list[str] = field(default_factory=list)
     analysis: str = ""
     chapter: str = ""
+    material: str = ""
     tags: list[str] = field(default_factory=list)
     difficulty: int | None = None
     # Reference-answer card fields (used when type is in REFERENCE_TYPES).
@@ -88,6 +89,8 @@ class Question:
                 "analysis": self.analysis,
                 "chapter": self.chapter,
             }
+        if self.material:
+            data["material"] = self.material
         if self.tags:
             data["tags"] = list(self.tags)
         if self.difficulty is not None:
@@ -204,7 +207,7 @@ def validate_bank(
             error("question.stem", f"第 {index} 题题干为空", index)
 
         # Shared optional fields (validated for every question type).
-        for field_name in ("analysis", "chapter"):
+        for field_name in ("analysis", "chapter", "material"):
             value = item.get(field_name, "")
             if value is not None and not isinstance(value, str):
                 error("question.text_type", f"第 {index} 题 {field_name} 必须是字符串", index)

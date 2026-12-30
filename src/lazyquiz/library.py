@@ -81,6 +81,8 @@ def _clean_question(question: dict, number: int) -> dict:
             "reference_answer": str(question.get("reference_answer", "") or ""),
             "answer_points": points,
         }
+        if question.get("material"):
+            item["material"] = str(question["material"])
         if question.get("tags"):
             item["tags"] = [str(tag) for tag in question["tags"]]
         if question.get("difficulty") is not None:
@@ -99,6 +101,8 @@ def _clean_question(question: dict, number: int) -> dict:
         "analysis": str(question.get("analysis", "") or ""),
         "chapter": str(question.get("chapter", "") or ""),
     }
+    if question.get("material"):
+        item["material"] = str(question["material"])
     if question.get("tags"):
         item["tags"] = [str(tag) for tag in question["tags"]]
     if question.get("difficulty") is not None:

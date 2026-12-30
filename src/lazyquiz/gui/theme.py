@@ -9,44 +9,55 @@ from __future__ import annotations
 
 import sys
 import tkinter as tk
+from functools import lru_cache
 from tkinter import font as tkfont
 from tkinter import ttk
 
+try:  # Pillow is a core dependency; keep a Canvas fallback for odd setups.
+    from PIL import Image, ImageDraw, ImageTk
+
+    _PIL_AVAILABLE = True
+except Exception:  # pragma: no cover - exercised only without Pillow
+    Image = ImageDraw = ImageTk = None
+    _PIL_AVAILABLE = False
+
+# Light theme uses a soft paper-like off-white instead of pure #ffffff so long
+# reading sessions do not feel glaring.  Dark theme uses layered blue-greys.
 LIGHT: dict[str, str] = {
-    "BG": "#f4f6fa",
-    "SURFACE": "#ffffff",
-    "BORDER": "#e2e8f0",
-    "TEXT": "#111827",
-    "MUTED": "#6b7280",
+    "BG": "#edf0f4",
+    "SURFACE": "#f8f9fb",
+    "BORDER": "#ced6e1",
+    "TEXT": "#0f172a",
+    "MUTED": "#5f6b7c",
     "PRIMARY": "#2563eb",
     "PRIMARY_HOVER": "#1d4ed8",
-    "PRIMARY_SOFT": "#eaf2ff",
+    "PRIMARY_SOFT": "#e3ecfb",
     "PRIMARY_DARK": "#1d4ed8",
     "SUCCESS": "#15803d",
-    "SUCCESS_SOFT": "#e8f7ee",
+    "SUCCESS_SOFT": "#e1f3e7",
     "WARNING": "#b45309",
-    "WARNING_SOFT": "#fff4e5",
+    "WARNING_SOFT": "#fdf0dd",
     "DANGER": "#dc2626",
-    "DANGER_SOFT": "#fdecec",
-    "HEADER_BG": "#f8fafc",
-    "SELECT_BG": "#dbeafe",
-    "HOVER_BG": "#f1f5f9",
-    "SCROLL_BG": "#cbd5e1",
-    "TROUGH_BG": "#f4f6fa",
-    "DISABLED": "#9ca3af",
+    "DANGER_SOFT": "#fbe7e7",
+    "HEADER_BG": "#f1f4f8",
+    "SELECT_BG": "#d9e6fb",
+    "HOVER_BG": "#e9eef5",
+    "SCROLL_BG": "#c3ccd9",
+    "TROUGH_BG": "#edf0f4",
+    "DISABLED": "#94a0b2",
     "ON_PRIMARY": "#ffffff",
-    "INPUT_BG": "#ffffff",
+    "INPUT_BG": "#fbfcfe",
 }
 
 DARK: dict[str, str] = {
-    "BG": "#0f1115",
-    "SURFACE": "#171b22",
-    "BORDER": "#2a313c",
-    "TEXT": "#e6eaf0",
-    "MUTED": "#94a0b2",
-    "PRIMARY": "#4c8dff",
-    "PRIMARY_HOVER": "#3b7ae6",
-    "PRIMARY_SOFT": "#1c2c46",
+    "BG": "#0e1116",
+    "SURFACE": "#171c24",
+    "BORDER": "#333d4c",
+    "TEXT": "#eef2f8",
+    "MUTED": "#9da9bc",
+    "PRIMARY": "#5b9bff",
+    "PRIMARY_HOVER": "#4a8bf0",
+    "PRIMARY_SOFT": "#1c2d4a",
     "PRIMARY_DARK": "#8ab4ff",
     "SUCCESS": "#3ddc84",
     "SUCCESS_SOFT": "#123024",
@@ -54,18 +65,20 @@ DARK: dict[str, str] = {
     "WARNING_SOFT": "#3a2a12",
     "DANGER": "#ff7b7b",
     "DANGER_SOFT": "#3a1c1c",
-    "HEADER_BG": "#1c222b",
-    "SELECT_BG": "#1d2b44",
-    "HOVER_BG": "#232b37",
-    "SCROLL_BG": "#2b3340",
+    "HEADER_BG": "#1d2430",
+    "SELECT_BG": "#24385a",
+    "HOVER_BG": "#242e3c",
+    "SCROLL_BG": "#374252",
     "TROUGH_BG": "#12161c",
     "DISABLED": "#6b7686",
     "ON_PRIMARY": "#ffffff",
-    "INPUT_BG": "#1c222b",
+    "INPUT_BG": "#1c232e",
 }
 
 PALETTES = {"light": LIGHT, "dark": DARK}
+FONT_SCALES: tuple[float, ...] = (0.9, 1.0, 1.1, 1.2)
 _theme_name = "light"
+_font_scale = 1.0
 
 # Static declarations so linters/type-checkers see the names; at runtime the
 # values are overwritten by ``globals().update(...)`` below and in apply_theme.
@@ -91,6 +104,28 @@ def apply_theme(name: str) -> str:
 
 def current_theme() -> str:
     return _theme_name
+
+
+def set_font_scale(scale: object) -> float:
+    """Set the global UI font scale (0.9 / 1.0 / 1.1 / 1.2)."""
+
+    global _font_scale
+    try:
+        value = float(scale)
+    except (TypeError, ValueError):
+        value = 1.0
+    if not any(abs(value - allowed) < 1e-6 for allowed in FONT_SCALES):
+        value = 1.0
+    _font_scale = value
+    return value
+
+
+def get_font_scale() -> float:
+    return _font_scale
+
+
+def scaled_size(size: float) -> int:
+    return max(7, int(round(float(size) * _font_scale)))
 
 
 def is_dark() -> bool:
@@ -145,7 +180,7 @@ def pick_font_family(widget: tk.Misc) -> str:
 
 
 def font(widget: tk.Misc, size: int = 10, *styles: str) -> tuple:
-    return (pick_font_family(widget), size, *styles)
+    return (pick_font_family(widget), scaled_size(size), *styles)
 
 
 def _widget_bg(widget: tk.Misc) -> str:
@@ -185,6 +220,86 @@ def draw_rounded_rect(canvas: tk.Canvas, x1: float, y1: float, x2: float, y2: fl
         x1, y1,
     ]
     return canvas.create_polygon(points, smooth=True, splinesteps=24, **kwargs)
+
+
+@lru_cache(maxsize=384)
+def _rounded_pil(
+    width: int,
+    height: int,
+    radius: int,
+    fill: str,
+    outline: str,
+    outline_width: int,
+    outer_bg: str,
+):
+    """Render an anti-aliased rounded rectangle (4x supersampling)."""
+
+    scale = 4
+    big = Image.new("RGB", (width * scale, height * scale), outer_bg or fill)
+    draw = ImageDraw.Draw(big)
+    r = max(0, min(int(radius), width // 2, height // 2)) * scale
+    box = [0, 0, width * scale - 1, height * scale - 1]
+    if outline and outline_width > 0:
+        draw.rounded_rectangle(
+            box,
+            radius=r,
+            fill=fill,
+            outline=outline,
+            width=max(1, int(round(outline_width * scale))),
+        )
+    else:
+        draw.rounded_rectangle(box, radius=r, fill=fill)
+    return big.resize((width, height), Image.LANCZOS)
+
+
+def paint_rounded_bg(
+    canvas: tk.Canvas,
+    width: int,
+    height: int,
+    radius: int,
+    fill: str,
+    outline: str = "",
+    outline_width: int = 1,
+    outer_bg: str = "",
+) -> None:
+    """Paint a rounded background on ``canvas`` (clears existing items).
+
+    Uses Pillow supersampling for smooth corners when available, falling back
+    to a Canvas smooth polygon otherwise.  The returned PhotoImage is kept on
+    the canvas as ``_rounded_photo`` so Tk does not garbage-collect it.
+    """
+
+    # Use the base Canvas method: RoundedEntry forwards ``delete`` to its
+    # embedded tk.Entry, so ``canvas.delete("all")`` would hit the wrong widget.
+    tk.Canvas.delete(canvas, "all")
+    if width <= 1 or height <= 1:
+        return
+    if _PIL_AVAILABLE and ImageTk is not None:
+        try:
+            image = _rounded_pil(
+                int(width),
+                int(height),
+                max(0, int(radius)),
+                fill,
+                outline or "",
+                int(outline_width) if outline else 0,
+                outer_bg or fill,
+            )
+            photo = ImageTk.PhotoImage(image, master=canvas)
+            canvas._rounded_photo = photo  # type: ignore[attr-defined]
+            canvas.create_image(0, 0, image=photo, anchor="nw")
+            return
+        except Exception:
+            pass
+    if outline and outline_width > 0:
+        draw_rounded_rect(
+            canvas, 1, 1, width - 1, height - 1, radius,
+            fill=fill, outline=outline, width=outline_width,
+        )
+    else:
+        draw_rounded_rect(
+            canvas, 0, 0, width, height, radius, fill=fill, outline=fill, width=1
+        )
 
 
 class RoundedCard(tk.Frame):
@@ -232,17 +347,15 @@ class RoundedCard(tk.Frame):
         if width <= 2 or height <= 2:
             return
         try:
-            self._canvas.delete("all")
-            draw_rounded_rect(
+            paint_rounded_bg(
                 self._canvas,
-                1,
-                1,
-                width - 1,
-                height - 1,
+                width,
+                height,
                 self._radius,
-                fill=self._fill,
-                outline=self._outline,
-                width=1,
+                self._fill,
+                self._outline,
+                1,
+                self._outer_bg,
             )
         except Exception:
             pass
@@ -353,24 +466,20 @@ class RoundedButton(tk.Canvas):
         height = self.winfo_height()
         if width <= 2 or height <= 2:
             return
-        try:
-            self.delete("all")
-        except Exception:
-            return
         disabled = self._state == "disabled"
         active = self._hover and not disabled
         fill = self._hover_fill if active else self._fill
         fg = self._disabled_fg if disabled else (self._hover_fg if active else self._fg)
-        if self._border:
-            draw_rounded_rect(
-                self, 1, 1, width - 1, height - 1, self._radius,
-                fill=fill, outline=self._border, width=1,
-            )
-        else:
-            draw_rounded_rect(
-                self, 0, 0, width, height, self._radius,
-                fill=fill, outline=fill, width=1,
-            )
+        paint_rounded_bg(
+            self,
+            width,
+            height,
+            self._radius,
+            fill,
+            self._border if self._border else "",
+            1,
+            self._outer_bg,
+        )
         if self._anchor == "w":
             x, text_anchor = self._padx, "w"
         elif self._anchor == "e":
@@ -563,20 +672,16 @@ class _RoundedField(tk.Canvas):
         if width <= 2 or height <= 2:
             return
         try:
-            self.delete("chrome")
-            draw_rounded_rect(
+            paint_rounded_bg(
                 self,
-                1,
-                1,
-                width - 1,
-                height - 1,
+                width,
+                height,
                 self._radius,
-                fill=INPUT_BG,
-                outline=PRIMARY if self._focused else BORDER,
-                width=1,
-                tags="chrome",
+                INPUT_BG,
+                PRIMARY if self._focused else BORDER,
+                1,
+                self._outer_bg,
             )
-            self.tag_lower("chrome")
         except Exception:
             pass
 
@@ -857,13 +962,14 @@ def make_badge(
     side = px(parent, size)
     outer = _widget_bg(parent)
     badge = tk.Canvas(parent, width=side, height=side, bg=outer, highlightthickness=0, bd=0)
-    draw_rounded_rect(badge, 0, 0, side, side, px(parent, radius), fill=fill, outline=fill)
+    paint_rounded_bg(badge, side, side, px(parent, radius), fill, "", 0, outer)
+    resolved_font = font if font is not None else globals()["font"](parent, 14, "bold")
     badge.create_text(
         side / 2.0,
         side / 2.0,
         text=text,
         fill=fg,
-        font=font or font(parent, 14, "bold"),
+        font=resolved_font,
     )
     return badge
 

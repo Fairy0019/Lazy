@@ -283,6 +283,7 @@ class ReviewSession:
             question.category = ""
             question.reference_answer = ""
             question.answer_points = []
+            question.material = ""
             if new_type == "judge":
                 question.options = [Option("A", "对"), Option("B", "错")]
             else:
@@ -299,6 +300,7 @@ class ReviewSession:
             question.category = TYPE_LABELS.get(new_type, "")
             question.reference_answer = ""
             question.answer_points = []
+            question.material = ""
             self.dirty = True
             return
         if new_type == "judge":
@@ -373,6 +375,7 @@ def session_from_bank_file(path: str | Path) -> ReviewSession:
             "stem": str(item.get("stem") or ""),
             "analysis": str(item.get("analysis") or ""),
             "chapter": str(item.get("chapter") or ""),
+            "material": str(item.get("material") or ""),
             "tags": list(item.get("tags") or []),
             "difficulty": item.get("difficulty"),
         }

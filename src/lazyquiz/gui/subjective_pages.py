@@ -24,6 +24,7 @@ from ..reference_export import write_export
 from ..review import session_from_bank_file
 from ..schema import REFERENCE_TYPES
 from ..storage import safe_filename
+from ..study import ALL_CHAPTERS
 from . import theme as T
 from .subjective_window import SubjectiveCardWindow
 from .theme import (
@@ -121,10 +122,10 @@ class SubjectivePagesMixin:
             textvariable=self.subjective_bank_var,
             values=["全部题库"],
             state="readonly",
-            width=22,
+            width=16,
             font=T.font(self, 9),
         )
-        self.subjective_bank_combo.pack(side="left", padx=(T.px(self, 5), T.px(self, 10)))
+        self.subjective_bank_combo.pack(side="left", padx=(T.px(self, 5), T.px(self, 8)))
         self.subjective_bank_combo.bind("<<ComboboxSelected>>", self._on_subjective_filter_changed)
         tk.Label(toolbar, text="题型", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
         self.subjective_type_var = tk.StringVar(value="全部对照题")
@@ -133,16 +134,30 @@ class SubjectivePagesMixin:
             textvariable=self.subjective_type_var,
             values=list(SUBJECTIVE_TYPE_FILTERS.keys()),
             state="readonly",
-            width=11,
+            width=9,
             font=T.font(self, 9),
         )
-        self.subjective_type_combo.pack(side="left", padx=(T.px(self, 5), T.px(self, 10)))
+        self.subjective_type_combo.pack(side="left", padx=(T.px(self, 5), T.px(self, 8)))
         self.subjective_type_combo.bind("<<ComboboxSelected>>", self._on_subjective_filter_changed)
+        tk.Label(toolbar, text="章节", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
+        self.subjective_chapter_var = tk.StringVar(value=ALL_CHAPTERS)
+        self.subjective_chapter_combo = RoundedCombobox(
+            toolbar,
+            textvariable=self.subjective_chapter_var,
+            values=[ALL_CHAPTERS],
+            state="readonly",
+            width=12,
+            font=T.font(self, 9),
+        )
+        self.subjective_chapter_combo.pack(side="left", padx=(T.px(self, 5), T.px(self, 8)))
+        self.subjective_chapter_combo.bind(
+            "<<ComboboxSelected>>", self._on_subjective_filter_changed
+        )
         tk.Label(toolbar, text="搜索", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
         self.subjective_search_var = tk.StringVar(value="")
         self.subjective_search_var.trace_add("write", self._on_subjective_filter_changed)
         self.subjective_search_entry = RoundedEntry(
-            toolbar, textvariable=self.subjective_search_var, width=18, font=T.font(self, 9)
+            toolbar, textvariable=self.subjective_search_var, width=10, font=T.font(self, 9)
         )
         self.subjective_search_entry.pack(side="left", padx=(T.px(self, 5), T.px(self, 8)), fill="x", expand=True)
         make_button(toolbar, "刷新", self._refresh_subjective_page, kind="ghost", size=9).pack(side="left")
@@ -530,6 +545,26 @@ class SubjectivePagesMixin:
             if question.get("type") in REFERENCE_TYPES
         ]
 
+    def _refresh_subjective_chapters(self) -> None:
+        if not hasattr(self, "subjective_chapter_combo"):
+            return
+        bank_name = self.subjective_bank_var.get().strip()
+        questions = self._all_reference_questions()
+        if bank_name not in ("", "全部题库"):
+            questions = [q for q in questions if str(q.get("bank_name") or "") == bank_name]
+        chapters: list[str] = []
+        for question in questions:
+            chapter = str(question.get("chapter") or "").strip()
+            if chapter and chapter not in chapters:
+                chapters.append(chapter)
+        values = [ALL_CHAPTERS, *chapters]
+        try:
+            self.subjective_chapter_combo.configure(values=values)
+            if self.subjective_chapter_var.get() not in values:
+                self.subjective_chapter_var.set(ALL_CHAPTERS)
+        except Exception:
+            pass
+
     def _collect_subjective_deck(self, scope: str, *, now=None) -> tuple[list[dict], list[dict]]:
         """Return ``(base_items, scoped_items)`` for the current filters/search."""
 
@@ -551,6 +586,11 @@ class SubjectivePagesMixin:
             now=moment,
             cram=cram,
         )
+        chapter = self.subjective_chapter_var.get().strip()
+        if chapter and chapter != ALL_CHAPTERS:
+            base = [
+                item for item in base if str(item.get("chapter") or "").strip() == chapter
+            ]
         needle = self.subjective_search_var.get().strip().lower()
         if needle:
             base = [
@@ -615,6 +655,7 @@ class SubjectivePagesMixin:
         self.subjective_type_combo.configure(values=list(SUBJECTIVE_TYPE_FILTERS.keys()))
         if self.subjective_type_var.get() not in SUBJECTIVE_TYPE_FILTERS:
             self.subjective_type_var.set("全部对照题")
+        self._refresh_subjective_chapters()
         self._refresh_subjective_deck()
 
     def _refresh_subjective_deck(self) -> None:
@@ -683,6 +724,7 @@ class SubjectivePagesMixin:
     def _on_subjective_filter_changed(self, *_args) -> None:
         if getattr(self, "_loading", False) or not hasattr(self, "subjective_tree"):
             return
+        self._refresh_subjective_chapters()
         self._refresh_subjective_deck()
 
     def _set_subjective_scope(self, scope: str) -> None:

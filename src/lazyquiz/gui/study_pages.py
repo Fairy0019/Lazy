@@ -22,8 +22,11 @@ from ..schema import OBJECTIVE_TYPES
 from ..settings import AppSettings
 from ..storage import open_folder
 from ..study import (
+    ALL_CHAPTERS,
     MODE_LABELS,
+    chapters_for,
     display_answer,
+    filter_by_chapter,
     format_duration,
     format_question_text,
     pick_questions,
@@ -35,6 +38,7 @@ from .study_window import BankPreviewWindow, ResultWindow, ScrollArea, StudyWind
 from .subjective_pages import SubjectivePagesMixin
 from .theme import (
     RoundedButton,
+    RoundedCombobox,
     RoundedEntry,
     RoundedSpinbox,
     bind_click,
@@ -324,6 +328,20 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.practice_count_spin.pack(side="left", padx=(px(self, 6), px(self, 4)))
         tk.Label(count_frame, text="0 = 全部", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
 
+        chapter_frame = tk.Frame(mode_head, bg=T.SURFACE)
+        chapter_frame.pack(side="right", padx=(0, px(self, 14)))
+        tk.Label(chapter_frame, text="章节", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
+        self.home_chapter_var = tk.StringVar(value=ALL_CHAPTERS)
+        self.home_chapter_combo = RoundedCombobox(
+            chapter_frame,
+            textvariable=self.home_chapter_var,
+            values=[ALL_CHAPTERS],
+            state="readonly",
+            width=16,
+            font=self._font(9),
+        )
+        self.home_chapter_combo.pack(side="left", padx=(px(self, 5), 0))
+
         tk.Frame(mode_inner, bg=T.BORDER, height=1).pack(fill="x", pady=(px(self, 10), px(self, 4)))
         grid_frame = tk.Frame(mode_inner, bg=T.SURFACE)
         grid_frame.pack(fill="x")
@@ -355,7 +373,12 @@ class StudyPagesMixin(SubjectivePagesMixin):
     def _make_mode_row(
         self, parent, title: str, desc: str, char: str, icon_bg: str, icon_fg: str, key: str
     ) -> tk.Frame:
-        cell = tk.Frame(parent, bg=T.SURFACE, cursor="hand2", height=px(self, 62))
+        cell = tk.Frame(
+            parent,
+            bg=T.SURFACE,
+            cursor="hand2",
+            height=int(round(px(self, 62) * T.get_font_scale())),
+        )
         cell.grid_propagate(False)
         inner = tk.Frame(cell, bg=T.SURFACE)
         inner.pack(fill="both", expand=True, padx=px(self, 8), pady=px(self, 6))
@@ -425,6 +448,18 @@ class StudyPagesMixin(SubjectivePagesMixin):
         bind_click(cell, lambda: self._home_start_mode(key))
         return cell
 
+    def _refresh_home_chapters(self) -> None:
+        bank = self._bank_by_file(self.home_selected_bank_file)
+        values = [ALL_CHAPTERS]
+        if bank is not None:
+            values.extend(chapters_for(bank.questions, types=OBJECTIVE_TYPES))
+        try:
+            self.home_chapter_combo.configure(values=values)
+            if self.home_chapter_var.get() not in values:
+                self.home_chapter_var.set(ALL_CHAPTERS)
+        except Exception:
+            pass
+
     def _refresh_home_page(self) -> None:
         self._reload_library()
         tree = self.home_bank_tree
@@ -451,10 +486,12 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 tree.selection_set(selected)
                 tree.focus(selected)
                 tree.see(selected)
+            self._refresh_home_chapters()
         else:
             self.home_bank_frame.pack_forget()
             if not self.home_empty_frame.winfo_manager():
                 self.home_empty_frame.pack(fill="x", padx=px(self, 16), pady=(0, px(self, 14)))
+            self._refresh_home_chapters()
         self.practice_count_var.set(str(self.settings.practice_count))
 
     def _on_home_bank_select(self, _event=None) -> None:
@@ -462,6 +499,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         if not selection:
             return
         self.home_selected_bank_file = selection[0]
+        self._refresh_home_chapters()
 
     def _read_practice_count(self) -> int:
         try:
@@ -476,6 +514,8 @@ class StudyPagesMixin(SubjectivePagesMixin):
         if mode == "exam":
             bank = self._bank_by_file(self.home_selected_bank_file)
             self._exam_preselect_file = bank.path.name if bank else None
+            chapter = self.home_chapter_var.get()
+            self._exam_preselect_chapter = chapter if chapter != ALL_CHAPTERS else None
             self.show_page("exam")
             return
         if mode == "wrong":
@@ -501,6 +541,12 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 "提示",
                 "这个题库里没有客观题（单选 / 多选 / 判断）。\n主观题与对照题请到“主观题”页面学习。",
                 parent=self,
+            )
+            return
+        pool = filter_by_chapter(pool, self.home_chapter_var.get())
+        if not pool:
+            messagebox.showinfo(
+                "提示", "当前章节没有可练习的客观题，请换一个章节或题库。", parent=self
             )
             return
         questions = pick_questions(pool, mode, count)
@@ -632,7 +678,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.exam_bank_list.configure(yscrollcommand=exam_scroll.set)
         self.exam_bank_list.grid(row=0, column=0, sticky="nsew")
         exam_scroll.grid(row=0, column=1, sticky="ns")
-        self.exam_bank_list.bind("<<ListboxSelect>>", lambda _e: self._update_exam_available())
+        self.exam_bank_list.bind("<<ListboxSelect>>", self._on_exam_bank_select)
 
         right = self._card(body)
         right.grid(row=0, column=1, sticky="ns")
@@ -662,6 +708,23 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 font=self._font(10),
                 cursor="hand2",
             ).pack(side="left", padx=(0, px(self, 10)))
+
+        tk.Label(inner, text="章节", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
+            anchor="w", pady=(px(self, 12), px(self, 2))
+        )
+        self.exam_chapter_var = tk.StringVar(value=ALL_CHAPTERS)
+        self.exam_chapter_combo = RoundedCombobox(
+            inner,
+            textvariable=self.exam_chapter_var,
+            values=[ALL_CHAPTERS],
+            state="readonly",
+            width=18,
+            font=self._font(9),
+        )
+        self.exam_chapter_combo.pack(anchor="w")
+        self.exam_chapter_combo.bind(
+            "<<ComboboxSelected>>", lambda _event: self._update_exam_available()
+        )
 
         tk.Label(inner, text="题目数量", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 12), px(self, 2))
@@ -697,8 +760,29 @@ class StudyPagesMixin(SubjectivePagesMixin):
             font=self._font(9),
             justify="left",
         ).pack(anchor="w")
-        self._exam_preselect_file: str | None = None
         return page
+
+    def _on_exam_bank_select(self, _event=None) -> None:
+        self._refresh_exam_chapters()
+        self._update_exam_available()
+
+    def _refresh_exam_chapters(self, preferred: str | None = None) -> None:
+        indices = self.exam_bank_list.curselection()
+        selected = [self.banks[index] for index in indices if 0 <= index < len(self.banks)]
+        chapter_questions: list[dict] = []
+        for bank in selected:
+            chapter_questions.extend(bank.questions)
+        chapters = chapters_for(chapter_questions, types=OBJECTIVE_TYPES)
+        values = [ALL_CHAPTERS, *chapters]
+        try:
+            self.exam_chapter_combo.configure(values=values)
+            current = self.exam_chapter_var.get()
+            if preferred and preferred in values:
+                self.exam_chapter_var.set(preferred)
+            elif current not in values:
+                self.exam_chapter_var.set(ALL_CHAPTERS)
+        except Exception:
+            pass
 
     def _refresh_exam_page(self) -> None:
         self._reload_library()
@@ -707,9 +791,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
         for index in listbox.curselection():
             if 0 <= index < len(self.banks):
                 previous.add(self.banks[index].path.name)
+        preferred_chapter = getattr(self, "_exam_preselect_chapter", None)
         if self._exam_preselect_file:
             previous = {self._exam_preselect_file}
             self._exam_preselect_file = None
+        self._exam_preselect_chapter = None
         listbox.delete(0, "end")
         for bank in self.banks:
             listbox.insert(
@@ -723,6 +809,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 listbox.selection_set(index)
         if self.banks and not listbox.curselection():
             listbox.selection_set(0, "end")
+        self._refresh_exam_chapters(preferred=preferred_chapter)
         self.exam_count_var.set(str(self.settings.exam_count))
         self.exam_minutes_var.set(str(self.settings.exam_minutes))
         self._update_exam_available()
@@ -733,6 +820,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
         selected_banks = [self.banks[index] for index in indices if 0 <= index < len(self.banks)]
         types = types & set(OBJECTIVE_TYPES)
         pool = [q for q in flatten_questions(selected_banks) if q.get("type") in types] if types else []
+        try:
+            chapter = self.exam_chapter_var.get()
+        except Exception:
+            chapter = ALL_CHAPTERS
+        pool = filter_by_chapter(pool, chapter)
         return pool, types, selected_banks
 
     def _update_exam_available(self) -> None:
@@ -761,7 +853,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             return
         pool, _types, selected_banks = self._exam_pool()
         if not pool:
-            messagebox.showinfo("提示", "所选题库中没有符合题型的题目。", parent=self)
+            messagebox.showinfo("提示", "所选题库中没有符合题型 / 章节筛选的题目。", parent=self)
             return
         try:
             count = int(str(self.exam_count_var.get()).strip())
@@ -977,6 +1069,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         page.grid_columnconfigure(0, weight=1)
         page.grid_rowconfigure(2, weight=1)
         self._wrong_items: list[dict] = []
+        self._wrong_all_items: list[dict] = []
 
         toolbar = tk.Frame(page, bg=T.BG)
         toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
@@ -984,6 +1077,32 @@ class StudyPagesMixin(SubjectivePagesMixin):
         make_button(toolbar, "刷新", self._refresh_wrong_page, kind="secondary", size=9).pack(
             side="left", padx=(px(self, 8), 0)
         )
+        tk.Label(toolbar, text="题库", bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(
+            side="left", padx=(px(self, 14), 0)
+        )
+        self.wrong_bank_var = tk.StringVar(value="全部题库")
+        self.wrong_bank_combo = RoundedCombobox(
+            toolbar,
+            textvariable=self.wrong_bank_var,
+            values=["全部题库"],
+            state="readonly",
+            width=14,
+            font=self._font(9),
+        )
+        self.wrong_bank_combo.pack(side="left", padx=(px(self, 5), px(self, 8)))
+        self.wrong_bank_combo.bind("<<ComboboxSelected>>", self._on_wrong_filter_changed)
+        tk.Label(toolbar, text="章节", bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(side="left")
+        self.wrong_chapter_var = tk.StringVar(value=ALL_CHAPTERS)
+        self.wrong_chapter_combo = RoundedCombobox(
+            toolbar,
+            textvariable=self.wrong_chapter_var,
+            values=[ALL_CHAPTERS],
+            state="readonly",
+            width=14,
+            font=self._font(9),
+        )
+        self.wrong_chapter_combo.pack(side="left", padx=(px(self, 5), px(self, 8)))
+        self.wrong_chapter_combo.bind("<<ComboboxSelected>>", self._on_wrong_filter_changed)
         self.wrong_count_label = tk.Label(toolbar, text="", bg=T.BG, fg=T.MUTED, font=self._font(9))
         self.wrong_count_label.pack(side="right")
 
@@ -1028,13 +1147,40 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.wrong_detail.grid(row=2, column=0, sticky="nsew", padx=px(self, 18), pady=(0, px(self, 14)))
         return page
 
-    def _refresh_wrong_page(self) -> None:
-        self._reload_library()
-        try:
-            self._wrong_items = self.history.wrong_questions(limit=500)
-        except Exception as exc:
-            self._wrong_items = []
-            self.wrong_count_label.configure(text=f"读取失败：{exc}")
+    def _update_wrong_filters(self) -> None:
+        banks: list[str] = []
+        chapters: list[str] = []
+        for item in self._wrong_all_items:
+            bank = str(item.get("bank_name") or "").strip()
+            if bank and bank not in banks:
+                banks.append(bank)
+            chapter = str(item.get("chapter") or "").strip()
+            if chapter and chapter not in chapters:
+                chapters.append(chapter)
+        bank_values = ["全部题库", *banks]
+        chapter_values = [ALL_CHAPTERS, *chapters]
+        self.wrong_bank_combo.configure(values=bank_values)
+        self.wrong_chapter_combo.configure(values=chapter_values)
+        if self.wrong_bank_var.get() not in bank_values:
+            self.wrong_bank_var.set("全部题库")
+        if self.wrong_chapter_var.get() not in chapter_values:
+            self.wrong_chapter_var.set(ALL_CHAPTERS)
+
+    def _apply_wrong_filters(self) -> None:
+        bank = self.wrong_bank_var.get().strip()
+        chapter = self.wrong_chapter_var.get().strip()
+        items = list(self._wrong_all_items)
+        if bank and bank != "全部题库":
+            items = [
+                item for item in items if str(item.get("bank_name") or "").strip() == bank
+            ]
+        if chapter and chapter != ALL_CHAPTERS:
+            items = [
+                item for item in items if str(item.get("chapter") or "").strip() == chapter
+            ]
+        self._wrong_items = items
+
+    def _populate_wrong_tree(self, *, error: str = "") -> None:
         tree = self.wrong_tree
         tree.delete(*tree.get_children())
         for index, item in enumerate(self._wrong_items):
@@ -1050,8 +1196,31 @@ class StudyPagesMixin(SubjectivePagesMixin):
                     display_answer(qtype, item.get("answer", [])),
                 ),
             )
-        self.wrong_count_label.configure(text=f"当前错题 {len(self._wrong_items)} 道")
+        if error:
+            self.wrong_count_label.configure(text=f"读取失败：{error}")
+        elif len(self._wrong_items) != len(self._wrong_all_items):
+            self.wrong_count_label.configure(
+                text=f"当前错题 {len(self._wrong_items)} 道（全部 {len(self._wrong_all_items)} 道）"
+            )
+        else:
+            self.wrong_count_label.configure(text=f"当前错题 {len(self._wrong_items)} 道")
         self._set_wrong_detail("点击上面的题目查看详情；点击“重练错题”开始重做。")
+
+    def _on_wrong_filter_changed(self, _event=None) -> None:
+        self._apply_wrong_filters()
+        self._populate_wrong_tree()
+
+    def _refresh_wrong_page(self) -> None:
+        self._reload_library()
+        error = ""
+        try:
+            self._wrong_all_items = self.history.wrong_questions(limit=500)
+        except Exception as exc:
+            self._wrong_all_items = []
+            error = str(exc)
+        self._update_wrong_filters()
+        self._apply_wrong_filters()
+        self._populate_wrong_tree(error=error)
 
     def _set_wrong_detail(self, text: str) -> None:
         self.wrong_detail.configure(state="normal")
@@ -1075,11 +1244,13 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self._set_wrong_detail(text)
 
     def _on_wrong_practice(self) -> None:
-        items = self.history.wrong_questions(limit=500)
-        if not items:
-            messagebox.showinfo("提示", "现在没有错题，先去练习吧。", parent=self)
+        if not self._wrong_items:
+            if self._wrong_all_items:
+                messagebox.showinfo("提示", "当前筛选条件下没有错题，请调整题库 / 章节筛选。", parent=self)
+            else:
+                messagebox.showinfo("提示", "现在没有错题，先去练习吧。", parent=self)
             return
-        questions = [stored_item_to_question(item) for item in items]
+        questions = [stored_item_to_question(item) for item in self._wrong_items]
         questions = pick_questions(questions, "wrong", 0)
         self._start_study(questions, "wrong", "错题练习", record_mode="wrong")
 
@@ -1207,7 +1378,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         tk.Label(appearance_pad, text="外观", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
         tk.Label(
             appearance_pad,
-            text="选择浅色或深色界面；切换立即生效并保存到本机设置。",
+            text="浅色模式采用柔和的纸张色调（非纯白），深色模式低亮度分层；切换立即生效并保存到本机设置。",
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -1232,6 +1403,36 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 font=self._font(10),
                 cursor="hand2",
             ).pack(side="left", padx=(0, px(self, 22)))
+
+        font_row = tk.Frame(appearance_pad, bg=T.SURFACE)
+        font_row.pack(anchor="w", pady=(px(self, 10), 0))
+        tk.Label(
+            font_row, text="界面字号", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
+        ).pack(side="left", padx=(0, px(self, 8)))
+        self.font_scale_var = tk.StringVar(value=f"{self.settings.font_scale:.1f}")
+        for value, label in (("0.9", "小"), ("1.0", "标准"), ("1.1", "大"), ("1.2", "特大")):
+            tk.Radiobutton(
+                font_row,
+                text=label,
+                value=value,
+                variable=self.font_scale_var,
+                command=self._on_font_scale_selected,
+                bg=T.SURFACE,
+                activebackground=T.SURFACE,
+                fg=T.TEXT,
+                selectcolor=T.SURFACE,
+                highlightthickness=0,
+                bd=0,
+                font=self._font(10),
+                cursor="hand2",
+            ).pack(side="left", padx=(0, px(self, 16)))
+        tk.Label(
+            font_row,
+            text="立即生效（不影响题库与进度）",
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(8),
+        ).pack(side="left", padx=(px(self, 4), 0))
 
         # --- AI card ---------------------------------------------------
         ai_card = self._card(inner)
@@ -1480,6 +1681,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
     def _refresh_settings_page(self) -> None:
         settings = self.settings
         self.theme_var.set(settings.theme_mode)
+        self.font_scale_var.set(f"{settings.font_scale:.1f}")
         self.ai_backend_var.set(settings.ai_backend)
         self.local_url_var.set(settings.local_base_url)
         self.local_model_var.set(settings.local_model)
@@ -1503,6 +1705,48 @@ class StudyPagesMixin(SubjectivePagesMixin):
         if self._loading:
             return
         self.apply_theme_mode("light" if T.is_dark() else "dark")
+
+    def _on_font_scale_selected(self) -> None:
+        if self._loading:
+            return
+        try:
+            scale = float(self.font_scale_var.get())
+        except (TypeError, ValueError):
+            scale = 1.0
+        self.apply_font_scale(scale)
+
+    def apply_font_scale(self, scale: object) -> bool:
+        """Apply a UI font scale immediately (rebuilds the interface in place)."""
+
+        scale = T.set_font_scale(scale)
+        if self._scanning:
+            messagebox.showinfo("提示", "正在处理文档，请稍候再调整字号。", parent=self)
+            self._refresh_theme_controls()
+            return False
+        study = getattr(self, "_study_window", None)
+        subjective = getattr(self, "_subjective_window", None)
+        try:
+            study_open = study is not None and study.winfo_exists()
+        except Exception:
+            study_open = False
+        try:
+            subjective_open = subjective is not None and subjective.winfo_exists()
+        except Exception:
+            subjective_open = False
+        if study_open or subjective_open:
+            messagebox.showinfo("提示", "请先结束当前练习 / 考试 / 主观题窗口，再调整字号。", parent=self)
+            T.set_font_scale(self.settings.font_scale)
+            self._refresh_theme_controls()
+            return False
+        if abs(scale - self.settings.font_scale) < 1e-6 and abs(scale - T.get_font_scale()) < 1e-6:
+            return True
+        self.settings.font_scale = scale
+        self.font_scale = scale
+        self._persist_settings()
+        T.set_font_scale(scale)
+        self._rebuild_ui_for_theme()
+        T.apply_titlebar_theme(self)
+        return True
 
     def apply_theme_mode(self, mode: str) -> bool:
         """Switch light/dark theme, persist it and rebuild the UI in place."""
@@ -1545,6 +1789,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
             self.theme_var.set(self.settings.theme_mode)
         except Exception:
             pass
+        try:
+            self.font_scale_var.set(f"{self.settings.font_scale:.1f}")
+        except Exception:
+            pass
 
     def _rebuild_ui_for_theme(self) -> None:
         current_page = getattr(self, "current_page", "home")
@@ -1567,6 +1815,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self._study_window = None
         self._subjective_window = None
         self._result_window = None
+        self.font_scale = T.set_font_scale(self.settings.font_scale)
 
         self._setup_style()
         self._build_ui()
@@ -1620,6 +1869,12 @@ class StudyPagesMixin(SubjectivePagesMixin):
             self.subjective_intervals_var.get()
         )
         settings.subjective_cram = bool(self.subjective_cram_var.get())
+        try:
+            value = round(float(self.font_scale_var.get()), 2)
+            if any(abs(value - allowed) < 1e-6 for allowed in T.FONT_SCALES):
+                settings.font_scale = value
+        except (TypeError, ValueError):
+            pass
         return settings
 
     def _on_save_settings(self) -> None:

@@ -102,8 +102,6 @@ _REFERENCE_KIND_ALIASES: dict[str, str] = {
     "默写": "reference",
     "改错题": "reference",
     "改错": "reference",
-    "阅读题": "reference",
-    "阅读理解": "reference",
     "写作": "reference",
     "作文": "reference",
     "对照题": "reference",

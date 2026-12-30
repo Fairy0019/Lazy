@@ -49,6 +49,15 @@ from .textnorm import clean_multiline, clean_text, nfkc, normalize_line, preview
 _PAGE_NOISE_RE = re.compile(
     r"^(?:第\s*\d+\s*页(?:\s*[，,/]?\s*共\s*\d+\s*页)?|[-—–]?\s*\d{1,3}\s*[-—–]?)$"
 )
+_MATERIAL_START_RE = re.compile(
+    r"^\s*(?:"
+    r"材料\s*[一二三四五六七八九十\d]*\s*(?:[:：、.]|\s|$)"
+    r"|(?:[（(]?[一二三四五六七八九十\d]+[）)]?\s*)?"
+    r"阅读(?:下面|下列|以下)?(?:的)?(?:材料|短文|文本|文章)"
+    r"|根据(?:下面|下列|以下)?(?:的)?(?:材料|短文|文本|文章)"
+    r"|(?:Passage|Text)\s+[A-Za-z0-9]+"
+    r")"
+)
 
 # ---------------------------------------------------------------------------
 # Answer token helpers
@@ -166,6 +175,7 @@ class RawQuestion:
     options: list[RawOption] = field(default_factory=list)
     inline_answer: list[str] | None = None
     analysis_parts: list[str] = field(default_factory=list)
+    material: str = ""
     field: str = "stem"  # stem | option | analysis
 
 
@@ -422,11 +432,37 @@ class _Parser:
         self.block_explicit_chapter = False
         self.block_explicit_type = False
         self.fallback_records: list[tuple[str | None, int, str]] = []
+        # Shared material / reading passage for following objective questions.
+        self.material_lines: list[str] = []
+        self.material_active = False
+        self.material_used = False
 
     # -- state helpers ----------------------------------------------------
 
+    def _reset_material(self) -> None:
+        self.material_lines = []
+        self.material_active = False
+        self.material_used = False
+
+    def _material_text(self) -> str:
+        if not self.material_lines:
+            return ""
+        from .reference_extract import join_wrapped_lines
+
+        return join_wrapped_lines(self.material_lines)
+
+    def _begin_material(self, line: str) -> None:
+        if self.material_active and not self.material_used:
+            self.material_lines.append(line)
+        else:
+            self.material_lines = [line]
+            self.material_active = True
+            self.material_used = False
+        self._close_current()
+
     def _begin_answer_block(self, *, from_header: bool) -> None:
         self._close_current()
+        self._reset_material()
         self.mode = "answers"
         self.block_from_header = from_header
         self.block_explicit_chapter = False
@@ -445,11 +481,15 @@ class _Parser:
 
     def _start_question(self, number: int | None, rest: str, page: int | None) -> None:
         self._close_current()
+        material = self._material_text() if self.material_lines else ""
+        if material:
+            self.material_used = True
         question = RawQuestion(
             no=number,
             chapter=self.chapter or "",
             section_type=self.section_type,
             page=page,
+            material=material,
         )
         if rest:
             question.stem_parts.append(rest)
@@ -542,6 +582,7 @@ class _Parser:
             self.chapter = chapter
             self.section_type = None
             self.mode = "questions"
+            self._reset_material()
             return
 
         section = detect_type_header(line)
@@ -550,6 +591,7 @@ class _Parser:
             # (e.g. "一、选择题" right after the subjective part).
             self.section_type = section
             self.mode = "answers"
+            self._reset_material()
             self.block_from_header = False
             self.block_explicit_chapter = False
             self.block_explicit_type = True
@@ -643,6 +685,7 @@ class _Parser:
             self._close_current()
             self.chapter = chapter
             self.section_type = None
+            self._reset_material()
             return
 
         if detect_skip_header(line):
@@ -654,12 +697,23 @@ class _Parser:
             self.block_from_header = False
             self.block_explicit_chapter = False
             self.block_explicit_type = False
+            self._reset_material()
             return
 
         section = detect_type_header(line)
         if section:
             self._close_current()
             self.section_type = section
+            self._reset_material()
+            return
+
+        # 3b) Shared material / reading passage before a group of questions.
+        # A new material marker may follow a finished question (one that
+        # already has options) even if the parser has not closed it yet.
+        if _MATERIAL_START_RE.match(line) and (
+            self.current is None or self.current.options
+        ):
+            self._begin_material(line)
             return
 
         # 4) New question.
@@ -696,6 +750,11 @@ class _Parser:
                     self.current.options[-1].parts.append(line)
             elif self.current.field == "analysis":
                 self.current.analysis_parts.append(line)
+            return
+
+        # Continuation paragraph of a material block before its first question.
+        if self.material_active and not self.material_used:
+            self.material_lines.append(line)
             return
 
         # Lines before the first question (instructions, title, ...) are ignored.
@@ -985,6 +1044,7 @@ def _finalize_question(
         )
 
     analysis = clean_multiline("\n".join(raw.analysis_parts))
+    material = clean_multiline(raw.material) if raw.material else ""
     assert qtype is not None
     return Question(
         no=index,
@@ -994,6 +1054,7 @@ def _finalize_question(
         answer=answer,
         analysis=analysis,
         chapter=clean_text(raw.chapter),
+        material=material,
     )
 
 

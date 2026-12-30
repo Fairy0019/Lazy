@@ -10,7 +10,7 @@ LazyQuiz 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、
     "subject": "科目（可空）",
     "description": "说明（可空）",
     "source_file": "原文件名.docx",
-    "generator": "lazyquiz 0.7.6"
+    "generator": "lazyquiz 0.8.0"
   },
   "questions": [
     {
@@ -77,10 +77,20 @@ LazyQuiz 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、
 | `answer` | array | 客观题是 | 答案字母数组，取值 `A`-`H`；单选题恰好 1 个；判断题恰好 1 个且为 `A`（对）或 `B`（错）；对照卡片不带 `answer` |
 | `analysis` | string | 否 | 解析，可为空 |
 | `chapter` | string | 否 | 章节标题，可为空 |
+| `material` | string | 否 | 共享材料 / 阅读段落（如英语阅读理解、政治材料题、法学案例题）；同一组客观题可重复此字段。显示在题干上方；`lazyquiz 0.8.0` 起写入，旧读取方可忽略。 |
 | `tags` | string[] | 否 | 标签 |
 | `difficulty` | integer | 否 | 1–5 |
 
 \* 判断题的 `options` 在输出中始终是 `[{"key":"A","text":"对"},{"key":"B","text":"错"}]`。
+
+#### 共享材料 / 阅读段落的提取规则（v0.8）
+
+- 解析器把以小标题 `阅读理解`、`阅读题` 等开头的客观题小节当作普通阅读章节（不再归入对照卡片）。
+- 在客观题小节中，遇到以下显式标记且后面尚未进入具体选项时，开始收集材料：
+  - `材料：` / `材料一：` / `材料 1：`；同一组材料可连续出现 `材料一`、`材料二` 等，直到第一道题开始前会合并；
+  - `阅读下面的材料 / 短文 / 文本 / 文章，完成……`、`根据材料……`、`Passage 1`、`Text 1` 等。
+- 材料持续作用于后续题目，直到出现新的材料标记、下一章节 / 题型标题、参考答案标题或主观题小节；每道题把当前材料写入自己的 `material` 字段（同组题内容相同）。
+- 为保守起见，没有显式材料标记的普通段落不会被当作材料；材料收集期间遇到题号行即结束收集并开始出题。审校页可手动编辑每题的 `material`。
 
 ### 对照卡片字段（`type` 为 `subjective` / `translation` / `cloze` / `reference`）
 
@@ -114,7 +124,7 @@ LazyQuiz 输出的题库文件是 UTF-8 编码的 JSON，`ensure_ascii=False`、
 `lazyquiz validate <file.json>`（或 Python 中的 `lazyquiz.validate_bank(data)`）会检查：
 
 - 顶层类型、`schema_version`、`questions` 非空；
-- 每题题型、题干、`tags`、`difficulty`、`analysis`、`chapter` 类型；
+- 每题题型、题干、`tags`、`difficulty`、`analysis`、`chapter`、`material` 类型；
 - 客观题：选项数量 / 编号唯一性 / 文本非空；答案项是否合法、是否在选项范围内、单选 / 判断题答案个数；
 - 对照卡片：`category` 为字符串、`reference_answer` 为字符串（可为空）、`answer_points` 为数组且每个要点 `text` 非空、`keywords` 为非空字符串数组（字符串内部可用 `|` 分隔等价写法）。
 

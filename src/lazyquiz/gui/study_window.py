@@ -499,6 +499,33 @@ class StudyWindow(tk.Toplevel):
                 side="right"
             )
 
+        material = str(question.get("material") or "").strip()
+        if material:
+            material_card = RoundedCard(
+                inner, fill=T.HEADER_BG, outline=T.BORDER, radius=10
+            )
+            material_card.pack(fill="x", padx=px(self, 4), pady=(px(self, 0), px(self, 10)))
+            material_pad = tk.Frame(material_card, bg=T.HEADER_BG)
+            material_pad.pack(fill="x", padx=px(self, 12), pady=px(self, 9))
+            tk.Label(
+                material_pad,
+                text="材料",
+                bg=T.HEADER_BG,
+                fg=T.PRIMARY_DARK,
+                font=ui_font(self, 9, "bold"),
+                anchor="w",
+            ).pack(anchor="w")
+            tk.Label(
+                material_pad,
+                text=material,
+                bg=T.HEADER_BG,
+                fg=T.TEXT,
+                font=ui_font(self, 10),
+                wraplength=px(self, 690),
+                justify="left",
+                anchor="w",
+            ).pack(anchor="w", pady=(px(self, 3), 0))
+
         tk.Label(
             inner,
             text=str(question.get("stem", "")),

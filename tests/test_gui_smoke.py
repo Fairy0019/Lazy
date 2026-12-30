@@ -110,6 +110,9 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         home_row = app.home_bank_tree.item(app.home_bank_tree.get_children()[0], "values")
         assert home_row[-2:] == ("2 道", "0 张")
         assert not hasattr(app, "home_objective_value")
+        home_chapters = tuple(app.home_chapter_combo._combo.cget("values"))
+        assert home_chapters == ("全部章节", "第一章 示例章节")
+        app.home_chapter_var.set("第一章 示例章节")
         app.practice_count_var.set("2")
         app._home_start_mode("quick")
         app.update()
@@ -143,6 +146,8 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         app.show_page("wrong")
         app.update()
         assert app._wrong_items == []
+        assert tuple(app.wrong_bank_combo._combo.cget("values")) == ("全部题库",)
+        assert tuple(app.wrong_chapter_combo._combo.cget("values")) == ("全部章节",)
         app.show_page("history")
         app.update()
         assert len(app._attempts) == 1
@@ -180,6 +185,15 @@ def test_gui_review_then_study_flow(tmp_path: Path):
             app.subjective_tree.item(iid, "values")[0] for iid in app.subjective_tree.get_children()
         ]
         assert tree_values == ["新卡", "新卡"]
+        subj_chapters = tuple(app.subjective_chapter_combo._combo.cget("values"))
+        assert subj_chapters == ("全部章节", "导论")
+        app.subjective_chapter_var.set("导论")
+        app._on_subjective_filter_changed()
+        app.update()
+        assert len(app._subjective_items) == 2
+        app.subjective_chapter_var.set("全部章节")
+        app._on_subjective_filter_changed()
+        app.update()
         # Selecting a card fills the spacious right-side reference panel.
         first_key = app.subjective_tree.get_children()[0]
         app.subjective_tree.selection_set(first_key)
@@ -293,6 +307,10 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         collected = app._collect_settings_from_ui()
         assert collected.subjective_intervals == [2, 5, 9]
         assert collected.subjective_cram is True
+        assert collected.font_scale == 1.0
+        app.font_scale_var.set("1.1")
+        assert app._collect_settings_from_ui().font_scale == 1.1
+        app.font_scale_var.set("1.0")
 
         # Export current list via the real handler (save dialog mocked).
         app.show_page("subjective")

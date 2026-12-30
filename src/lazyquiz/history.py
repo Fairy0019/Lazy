@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS attempt_items (
     user_answer_json TEXT NOT NULL,
     is_correct INTEGER NOT NULL,
     bank_name TEXT NOT NULL DEFAULT '',
-    chapter TEXT NOT NULL DEFAULT ''
+    chapter TEXT NOT NULL DEFAULT '',
+    material TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_items_attempt ON attempt_items(attempt_id);
 CREATE INDEX IF NOT EXISTS idx_items_qkey ON attempt_items(qkey);
@@ -44,6 +45,7 @@ def now_iso() -> str:
 
 
 def _decode_item(row: sqlite3.Row) -> dict:
+    keys = row.keys()
     item = {
         "qkey": row["qkey"],
         "type": row["type"],
@@ -52,11 +54,11 @@ def _decode_item(row: sqlite3.Row) -> dict:
         "answer": json.loads(row["answer_json"]),
         "analysis": row["analysis"],
         "chapter": row["chapter"],
+        "material": row["material"] if "material" in keys else "",
         "bank_name": row["bank_name"],
         "user_answer": json.loads(row["user_answer_json"]),
         "is_correct": bool(row["is_correct"]),
     }
-    keys = row.keys()
     if "wrong_count" in keys:
         item["wrong_count"] = int(row["wrong_count"])
     return item
@@ -72,6 +74,15 @@ class HistoryStore:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA_SQL)
+        # Lightweight migration for history.db created before v0.8 (material).
+        columns = {
+            str(row["name"])
+            for row in self.conn.execute("PRAGMA table_info(attempt_items)").fetchall()
+        }
+        if "material" not in columns:
+            self.conn.execute(
+                "ALTER TABLE attempt_items ADD COLUMN material TEXT NOT NULL DEFAULT ''"
+            )
         self.conn.commit()
 
     def close(self) -> None:
@@ -121,13 +132,14 @@ class HistoryStore:
                     1 if item.get("is_correct") else 0,
                     str(item.get("bank_name") or ""),
                     str(item.get("chapter") or ""),
+                    str(item.get("material") or ""),
                 )
                 for item in items
             ]
             self.conn.executemany(
                 "INSERT INTO attempt_items (attempt_id, qkey, type, stem, options_json, answer_json,"
-                " analysis, user_answer_json, is_correct, bank_name, chapter)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " analysis, user_answer_json, is_correct, bank_name, chapter, material)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 rows,
             )
         return attempt_id
