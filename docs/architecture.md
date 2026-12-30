@@ -250,3 +250,12 @@ ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/ap
 - 自检：`LazyQuiz.exe --diagnose-out report.json` 输出 `version / frozen / data_dir / example_path / ocr_available / bundled_llama_server / bundled_model / example_extract / ocr_test_lines`；`--smoke-test` 用于启动冒烟（打开文档时等待扫描结束后自动退出）。
 - `gui.main()` 对主循环异常写 `data_dir/crash.log` 并弹窗；`_on_close` 关闭自启动的 llama-server 与 SQLite 连接。
 - `.github/workflows/release.yml`：`workflow_dispatch` 或 `v*` 标签触发，在 windows-latest 上 `pip install -e ".[ocr,build]"` → 测试 → 构建 → 冒烟 → 上传 artifact，标签构建附加到 GitHub Release。
+
+## v1.0.0 additions
+
+- `src/lazyquiz/i18n.py` (+ `i18n_en.py`, `zh_hant_data.py`): UI localization (Simplified Chinese source, English dictionary, phrase + character conversion to Traditional Chinese), `tr(text, *args, **kwargs)`.
+- `src/lazyquiz/gui/dialogs.py`: self-drawn `MessageDialog`, `InputDialog` (subject picker), `FileDialog` (open/save with no auto-focused button), all modal dialogs keep focus on the dialog itself and restore the previous grab.
+- `assets/fonts/`: bundled `fusion-pixel.ttf` (Fusion Pixel, OFL 1.1) and `InterVariable.ttf` (Inter, OFL 1.1); `gui/theme.py` loads them privately via `AddFontResourceExW` and switches UI font family (`system` / `pixel` / `opencode`).
+- `AppSettings.language` (`zh-Hans` / `zh-Hant` / `en`) and `AppSettings.font_family` (`system` / `pixel` / `opencode`); changing either rebuilds the UI in place while preserving the `ReviewSession`.
+- `BankLibrary.update_subject()` writes `bank.subject` atomically; `ReviewSession.set_subject()` edits the draft subject; subject presets live in `lazyquiz.i18n.COMMON_SUBJECTS` with free-form custom names supported.
+- Review flow: `LazyApp._on_close_document()` / `_close_review_session()` return to the import selection screen; `_on_save()` closes the loaded document after the success dialog.

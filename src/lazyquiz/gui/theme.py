@@ -11,6 +11,7 @@ import re
 import sys
 import tkinter as tk
 from functools import lru_cache
+from pathlib import Path
 from tkinter import font as tkfont
 from tkinter import ttk
 
@@ -78,8 +79,18 @@ DARK: dict[str, str] = {
 
 PALETTES = {"light": LIGHT, "dark": DARK}
 FONT_SCALES: tuple[float, ...] = (0.9, 1.0, 1.1, 1.2)
+# Global UI font choices: system default (Microsoft YaHei UI), bundled pixel
+# font (Fusion Pixel, OFL 1.1) and OpenCode's UI font (Inter, OFL 1.1).
+FONT_FAMILIES: tuple[str, ...] = ("system", "pixel", "opencode")
+FONT_FAMILY_LABELS: dict[str, str] = {
+    "system": "系统默认（微软雅黑）",
+    "pixel": "像素字体（我的世界风）",
+    "opencode": "OpenCode 同款（Inter）",
+}
 _theme_name = "light"
 _font_scale = 1.0
+_font_family = "system"
+_fonts_loaded: set[str] = set()
 
 # Static declarations so linters/type-checkers see the names; at runtime the
 # values are overwritten by ``globals().update(...)`` below and in apply_theme.
@@ -123,6 +134,69 @@ def set_font_scale(scale: object) -> float:
 
 def get_font_scale() -> float:
     return _font_scale
+
+
+def set_font_family(value: object) -> str:
+    """Set the global UI font choice (system / pixel / opencode)."""
+
+    global _font_family
+    text = str(value or "").strip().lower()
+    if text not in FONT_FAMILIES:
+        text = "system"
+    _font_family = text
+    return text
+
+
+def get_font_family() -> str:
+    return _font_family
+
+
+def bundled_font_path(kind: str) -> Path | None:
+    """Locate a bundled TTF in ``assets/fonts`` (source tree or frozen app)."""
+
+    from ..storage import app_base_dir, resource_dir
+
+    names = {
+        "pixel": ("fusion-pixel.ttf",),
+        "opencode": ("InterVariable.ttf",),
+    }.get(kind, ())
+    roots = (
+        resource_dir() / "assets" / "fonts",
+        app_base_dir() / "assets" / "fonts",
+        Path(__file__).resolve().parents[3] / "assets" / "fonts",
+    )
+    for root in roots:
+        for name in names:
+            candidate = root / name
+            if candidate.exists():
+                return candidate
+    return None
+
+
+def _load_bundled_font(kind: str) -> None:
+    """Register a bundled font for this process only (no system install)."""
+
+    if kind in _fonts_loaded:
+        return
+    _fonts_loaded.add(kind)
+    path = bundled_font_path(kind)
+    if path is None:
+        return
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.gdi32.AddFontResourceExW(str(path), 0x10, 0)  # FR_PRIVATE
+    except Exception:
+        pass
+
+
+def ensure_bundled_fonts() -> None:
+    """Load the bundled pixel / Inter fonts when the app starts."""
+
+    for kind in ("pixel", "opencode"):
+        _load_bundled_font(kind)
 
 
 def scaled_size(size: float) -> int:
@@ -171,6 +245,29 @@ def pick_font_family(widget: tk.Misc) -> str:
         families = set(tkfont.families(widget))
     except Exception:
         families = set()
+    preferred = _font_family
+    if preferred == "pixel":
+        _load_bundled_font("pixel")
+        try:
+            families = set(tkfont.families(widget))
+        except Exception:
+            families = set()
+        for candidate in (
+            "Fusion Pixel",
+            "Fusion Pixel 12px Proportional SC",
+            "Fusion Pixel 12px Proportional TC",
+        ):
+            if candidate in families:
+                return candidate
+    elif preferred == "opencode":
+        _load_bundled_font("opencode")
+        try:
+            families = set(tkfont.families(widget))
+        except Exception:
+            families = set()
+        for candidate in ("Inter", "Inter Variable", "InterVariable"):
+            if candidate in families:
+                return candidate
     for candidate in ("Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC"):
         if candidate in families:
             return candidate
@@ -768,6 +865,8 @@ class RoundedEntry(_RoundedField):
         }
         if "justify" in kwargs:
             entry_kwargs["justify"] = kwargs.pop("justify")
+        if "takefocus" in kwargs:
+            entry_kwargs["takefocus"] = kwargs.pop("takefocus")
         self._entry = tk.Entry(self, **entry_kwargs)
         self._entry.bind("<FocusIn>", self._focus_in, add="+")
         self._entry.bind("<FocusOut>", self._focus_out, add="+")
@@ -830,14 +929,16 @@ class RoundedCombobox(_RoundedField):
         **kwargs,
     ) -> None:
         super().__init__(parent, font_spec=font, width_chars=width)
-        self._combo = ttk.Combobox(
-            self,
-            textvariable=textvariable,
-            values=list(values or []),
-            state=state,
-            font=self._font_spec,
-            style="Flat.TCombobox",
-        )
+        combo_kwargs = {
+            "textvariable": textvariable,
+            "values": list(values or []),
+            "state": state,
+            "font": self._font_spec,
+            "style": "Flat.TCombobox",
+        }
+        if "takefocus" in kwargs:
+            combo_kwargs["takefocus"] = kwargs.pop("takefocus")
+        self._combo = ttk.Combobox(self, **combo_kwargs)
         self._combo.bind("<FocusIn>", self._focus_in, add="+")
         self._combo.bind("<FocusOut>", self._focus_out, add="+")
         self._layout_field()
@@ -908,16 +1009,18 @@ class RoundedSpinbox(_RoundedField):
         **kwargs,
     ) -> None:
         super().__init__(parent, font_spec=font, width_chars=width)
-        self._spin = ttk.Spinbox(
-            self,
-            textvariable=textvariable,
-            from_=from_,
-            to=to,
-            width=width,
-            font=self._font_spec,
-            state=state,
-            style="Flat.TSpinbox",
-        )
+        spin_kwargs = {
+            "textvariable": textvariable,
+            "from_": from_,
+            "to": to,
+            "width": width,
+            "font": self._font_spec,
+            "state": state,
+            "style": "Flat.TSpinbox",
+        }
+        if "takefocus" in kwargs:
+            spin_kwargs["takefocus"] = kwargs.pop("takefocus")
+        self._spin = ttk.Spinbox(self, **spin_kwargs)
         self._spin.bind("<FocusIn>", self._focus_in, add="+")
         self._spin.bind("<FocusOut>", self._focus_out, add="+")
         self._layout_field()

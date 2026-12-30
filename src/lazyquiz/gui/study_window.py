@@ -5,6 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from ..i18n import tr
 from ..schema import REFERENCE_TYPES, TYPE_LABELS
 from ..study import (
     AUTO_ADVANCE_MODES,
@@ -133,13 +134,14 @@ class ResultWindow(tk.Toplevel):
         parent,
         items: list[dict],
         *,
-        title: str = "练习结果",
+        title: str = "",
         elapsed: int | None = None,
         mode: str = "quick",
     ) -> None:
         super().__init__(parent)
         self.items = list(items)
         self.configure(bg=T.BG)
+        title = title or tr("练习结果")
         self.title(title)
         apply_icon(self)
         fit_window(self, 1000, 720, 800, 560)
@@ -153,12 +155,12 @@ class ResultWindow(tk.Toplevel):
         header = tk.Frame(self, bg=T.BG)
         header.pack(fill="x", padx=px(self, 22), pady=(px(self, 18), px(self, 4)))
         tk.Label(header, text=title, bg=T.BG, fg=T.TEXT, font=ui_font(self, 16, "bold")).pack(side="left")
-        info_bits = [f"答对 {summary['correct']} / {summary['total']}"]
+        info_bits = [tr('答对 {0} / {1}', summary['correct'], summary['total'])]
         if elapsed is not None:
-            info_bits.append(f"用时 {format_duration(elapsed)}")
+            info_bits.append(tr('用时 {0}', format_duration(elapsed)))
         mode_label = MODE_LABELS.get(mode)
         if mode_label:
-            info_bits.append(mode_label)
+            info_bits.append(tr(mode_label))
         tk.Label(
             header,
             text="　·　".join(info_bits),
@@ -172,14 +174,14 @@ class ResultWindow(tk.Toplevel):
         color = T.SUCCESS if summary["score"] >= 60 else T.DANGER
         tk.Label(
             score_row,
-            text=f"{summary['score']} 分",
+            text=tr('{0} 分', summary['score']),
             bg=T.BG,
             fg=color,
             font=ui_font(self, 26, "bold"),
         ).pack(side="left")
-        extras = f"正确率 {summary['score']}%"
+        extras = tr('正确率 {0}%', summary['score'])
         if summary["unanswered"]:
-            extras += f"　·　未作答 {summary['unanswered']} 题"
+            extras += tr('\u3000·\u3000未作答 {0} 题', summary['unanswered'])
         tk.Label(score_row, text=extras, bg=T.BG, fg=T.MUTED, font=ui_font(self, 10)).pack(
             side="left", padx=(px(self, 14), 0), pady=(px(self, 14), 0)
         )
@@ -193,11 +195,11 @@ class ResultWindow(tk.Toplevel):
         columns = ("result", "type", "stem", "your", "correct")
         self.tree = ttk.Treeview(tree_frame, columns=columns, show="headings", selectmode="browse")
         for column, heading, width, anchor in (
-            ("result", "结果", 54, "center"),
-            ("type", "题型", 56, "center"),
-            ("stem", "题干", 470, "w"),
-            ("your", "你的答案", 110, "center"),
-            ("correct", "正确答案", 110, "center"),
+            ("result", tr('结果'), 54, "center"),
+            ("type", tr('题型'), 56, "center"),
+            ("stem", tr('题干'), 470, "w"),
+            ("your", tr('你的答案'), 110, "center"),
+            ("correct", tr('正确答案'), 110, "center"),
         ):
             self.tree.heading(column, text=heading, anchor=anchor)
             self.tree.column(column, width=px(self, width), anchor=anchor, stretch=(column == "stem"))
@@ -214,7 +216,7 @@ class ResultWindow(tk.Toplevel):
 
         bottom = tk.Frame(self, bg=T.BG)
         bottom.pack(fill="x", padx=px(self, 22), pady=px(self, 12))
-        make_button(bottom, "关闭", self.destroy, kind="secondary").pack(side="right")
+        make_button(bottom, tr('关闭'), self.destroy, kind="secondary").pack(side="right")
 
         for index, item in enumerate(self.items):
             correct = bool(item.get("is_correct"))
@@ -226,7 +228,7 @@ class ResultWindow(tk.Toplevel):
                 tags=("ok" if correct else "bad",),
                 values=(
                     "✓" if correct else "✗",
-                    TYPE_LABELS.get(qtype, qtype),
+                    tr(TYPE_LABELS.get(qtype, qtype)),
                     " ".join(str(item.get("stem", "")).split())[:70],
                     display_answer(qtype, item.get("user_answer", [])),
                     display_answer(qtype, item.get("answer", [])),
@@ -235,9 +237,9 @@ class ResultWindow(tk.Toplevel):
         # Never auto-select / focus the first row: opening the result window
         # must not make the selection cursor jump.  The user clicks a row.
         if self.items:
-            _set_readonly(self.detail, "点击上方任意题目查看详情。")
+            _set_readonly(self.detail, tr('点击上方任意题目查看详情。'))
         else:
-            _set_readonly(self.detail, "本次没有已提交的作答。")
+            _set_readonly(self.detail, tr('本次没有已提交的作答。'))
 
     def _on_select(self, _event=None) -> None:
         selection = self.tree.selection()
@@ -248,7 +250,7 @@ class ResultWindow(tk.Toplevel):
         except (ValueError, IndexError):
             return
         text = format_question_text(item, user_answer=item.get("user_answer", []))
-        prefix = "结果：正确" if item.get("is_correct") else "结果：错误"
+        prefix = tr('结果：正确') if item.get("is_correct") else tr('结果：错误')
         _set_readonly(self.detail, prefix + "\n\n" + text)
 
     def destroy(self) -> None:
@@ -271,7 +273,7 @@ class BankPreviewWindow(tk.Toplevel):
         super().__init__(parent)
         self.bank = bank
         self.configure(bg=T.BG)
-        self.title(f"题目预览 · {bank.name}")
+        self.title(tr('题目预览 · {0}', bank.name))
         apply_icon(self)
         fit_window(self, 980, 680, 780, 520)
         try:
@@ -285,7 +287,7 @@ class BankPreviewWindow(tk.Toplevel):
         tk.Label(head, text=bank.name, bg=T.BG, fg=T.TEXT, font=ui_font(self, 14, "bold")).pack(side="left")
         tk.Label(
             head,
-            text=f"共 {len(bank.questions)} 题（只读预览）",
+            text=tr('共 {0} 题（只读预览）', len(bank.questions)),
             bg=T.BG,
             fg=T.MUTED,
             font=ui_font(self, 10),
@@ -301,10 +303,10 @@ class BankPreviewWindow(tk.Toplevel):
             tree_frame, columns=("no", "type", "stem", "answer"), show="headings", selectmode="browse"
         )
         for column, heading, width, anchor in (
-            ("no", "题号", 54, "center"),
-            ("type", "题型", 56, "center"),
-            ("stem", "题干", 560, "w"),
-            ("answer", "答案", 100, "center"),
+            ("no", tr('题号'), 54, "center"),
+            ("type", tr('题型'), 56, "center"),
+            ("stem", tr('题干'), 560, "w"),
+            ("answer", tr('答案'), 100, "center"),
         ):
             self.tree.heading(column, text=heading, anchor=anchor)
             self.tree.column(column, width=px(self, width), anchor=anchor, stretch=(column == "stem"))
@@ -317,21 +319,21 @@ class BankPreviewWindow(tk.Toplevel):
         self.detail.pack(fill="x", padx=px(self, 18), pady=(px(self, 8), px(self, 2)))
         bottom = tk.Frame(self, bg=T.BG)
         bottom.pack(fill="x", padx=px(self, 18), pady=px(self, 10))
-        make_button(bottom, "关闭", self.destroy, kind="secondary").pack(side="right")
-        _set_readonly(self.detail, "点击上面的题目查看完整内容。")
+        make_button(bottom, tr('关闭'), self.destroy, kind="secondary").pack(side="right")
+        _set_readonly(self.detail, tr('点击上面的题目查看完整内容。'))
 
         for index, question in enumerate(bank.questions):
             qtype = question.get("type", "")
             if qtype in REFERENCE_TYPES:
                 category = str(question.get("category") or "").strip()
-                type_text = category or TYPE_LABELS.get(qtype, qtype)
+                type_text = category or tr(TYPE_LABELS.get(qtype, qtype))
                 answer_text = (
-                    "有参考答案"
+                    tr('有参考答案')
                     if str(question.get("reference_answer") or "").strip()
-                    else "无答案卡片"
+                    else tr('无答案卡片')
                 )
             else:
-                type_text = TYPE_LABELS.get(qtype, qtype)
+                type_text = tr(TYPE_LABELS.get(qtype, qtype))
                 answer_text = display_answer(qtype, question.get("answer", []))
             self.tree.insert(
                 "",
@@ -372,7 +374,7 @@ class ChapterStatsWindow(tk.Toplevel):
         super().__init__(parent)
         self.rows = list(rows)
         self.configure(bg=T.BG)
-        self.title("章节统计 · LazyQuiz")
+        self.title(tr('章节统计 · LazyQuiz'))
         apply_icon(self)
         fit_window(self, 780, 560, 620, 420)
         try:
@@ -385,14 +387,14 @@ class ChapterStatsWindow(tk.Toplevel):
         head.pack(fill="x", padx=px(self, 20), pady=(px(self, 16), px(self, 8)))
         tk.Label(
             head,
-            text="章节统计",
+            text=tr('章节统计'),
             bg=T.BG,
             fg=T.TEXT,
             font=ui_font(self, 15, "bold"),
         ).pack(side="left")
         tk.Label(
             head,
-            text="按每题最近一次作答统计 · 仅作复习参考",
+            text=tr('按每题最近一次作答统计 · 仅作复习参考'),
             bg=T.BG,
             fg=T.MUTED,
             font=ui_font(self, 9),
@@ -409,11 +411,11 @@ class ChapterStatsWindow(tk.Toplevel):
             tree_frame, columns=columns, show="headings", selectmode="browse"
         )
         for column, heading, width, anchor in (
-            ("bank", "题库", 180, "w"),
-            ("chapter", "章节", 250, "w"),
-            ("total", "已练", 64, "center"),
-            ("correct", "正确", 64, "center"),
-            ("accuracy", "正确率", 78, "center"),
+            ("bank", tr('题库'), 180, "w"),
+            ("chapter", tr('章节'), 250, "w"),
+            ("total", tr('已练'), 64, "center"),
+            ("correct", tr('正确'), 64, "center"),
+            ("accuracy", tr('正确率'), 78, "center"),
         ):
             self.tree.heading(column, text=heading, anchor=anchor)
             self.tree.column(
@@ -437,7 +439,7 @@ class ChapterStatsWindow(tk.Toplevel):
                 iid=str(index),
                 values=(
                     row.get("bank_name") or "—",
-                    row.get("chapter") or "未分章节",
+                    row.get("chapter") or tr('未分章节'),
                     row.get("total", 0),
                     row.get("correct", 0),
                     f"{accuracy}%",
@@ -447,7 +449,7 @@ class ChapterStatsWindow(tk.Toplevel):
 
         bottom = tk.Frame(self, bg=T.BG)
         bottom.pack(fill="x", padx=px(self, 20), pady=px(self, 12))
-        make_button(bottom, "关闭", self.destroy, kind="secondary").pack(side="right")
+        make_button(bottom, tr('关闭'), self.destroy, kind="secondary").pack(side="right")
 
 
 # ---------------------------------------------------------------------------
@@ -473,7 +475,7 @@ class StudyWindow(tk.Toplevel):
         self.parent_app = parent
         self.mode = mode
         self.record_mode = record_mode or mode
-        self.title_text = title or MODE_LABELS.get(mode, mode)
+        self.title_text = title or tr(MODE_LABELS.get(mode, mode))
         self.on_finish = on_finish
         self.study = StudySession(questions, mode, minutes=minutes)
         self.questions = self.study.questions
@@ -535,11 +537,11 @@ class StudyWindow(tk.Toplevel):
         bottom.pack(fill="x", padx=px(self, 22), pady=(px(self, 6), px(self, 16)))
         self.answered_label = tk.Label(bottom, text="", bg=T.BG, fg=T.MUTED, font=ui_font(self, 9))
         self.answered_label.pack(side="left")
-        self.end_btn = make_button(bottom, "交卷" if self.mode == "exam" else "结束", self._on_end, kind="primary")
+        self.end_btn = make_button(bottom, tr('交卷') if self.mode == "exam" else tr('结束'), self._on_end, kind="primary")
         self.end_btn.pack(side="right")
-        self.next_btn = make_button(bottom, "下一题 →", self._next, kind="secondary")
+        self.next_btn = make_button(bottom, tr('下一题 →'), self._next, kind="secondary")
         self.next_btn.pack(side="right", padx=(0, px(self, 8)))
-        self.prev_btn = make_button(bottom, "← 上一题", self._prev, kind="secondary")
+        self.prev_btn = make_button(bottom, tr('← 上一题'), self._prev, kind="secondary")
         self.prev_btn.pack(side="right", padx=(0, px(self, 8)))
 
     # -- rendering ---------------------------------------------------------
@@ -569,7 +571,7 @@ class StudyWindow(tk.Toplevel):
         head.pack(fill="x", padx=px(self, 4), pady=(px(self, 4), px(self, 8)))
         tk.Label(
             head,
-            text=TYPE_LABELS.get(qtype, qtype),
+            text=tr(TYPE_LABELS.get(qtype, qtype)),
             bg=T.PRIMARY_SOFT,
             fg=T.PRIMARY_DARK,
             font=ui_font(self, 9, "bold"),
@@ -595,7 +597,7 @@ class StudyWindow(tk.Toplevel):
             material_pad.pack(fill="x", padx=px(self, 12), pady=px(self, 9))
             tk.Label(
                 material_pad,
-                text="材料",
+                text=tr('材料'),
                 bg=T.HEADER_BG,
                 fg=T.PRIMARY_DARK,
                 font=ui_font(self, 9, "bold"),
@@ -663,7 +665,7 @@ class StudyWindow(tk.Toplevel):
             and not self.study.is_submitted(self.idx)
         ):
             self._confirm_btn = make_button(
-                options_frame, "确认作答", self._confirm_multi, kind="primary", size=9
+                options_frame, tr('确认作答'), self._confirm_multi, kind="primary", size=9
             )
             self._confirm_btn.pack(anchor="e", pady=(px(self, 8), 0))
 
@@ -731,13 +733,13 @@ class StudyWindow(tk.Toplevel):
         question = self.questions[self.idx]
         qtype = question.get("type", "")
         if recite:
-            text = "正确答案：" + display_answer(qtype, question.get("answer", []))
+            text = tr('正确答案：') + display_answer(qtype, question.get("answer", []))
             bg, fg = T.PRIMARY_SOFT, T.PRIMARY_DARK
         elif correct:
-            text = "回答正确"
+            text = tr('回答正确')
             bg, fg = T.SUCCESS_SOFT, T.SUCCESS
         else:
-            text = "回答错误　正确答案：" + display_answer(qtype, question.get("answer", []))
+            text = tr('回答错误\u3000正确答案：') + display_answer(qtype, question.get("answer", []))
             bg, fg = T.DANGER_SOFT, T.DANGER
         banner = RoundedCard(self.feedback_frame, fill=bg, outline=bg, radius=10)
         banner.pack(fill="x")
@@ -754,7 +756,7 @@ class StudyWindow(tk.Toplevel):
         if question.get("analysis"):
             tk.Label(
                 banner,
-                text="解析：" + str(question["analysis"]),
+                text=tr('解析：') + str(question["analysis"]),
                 bg=bg,
                 fg=T.TEXT,
                 font=ui_font(self, 10),
@@ -767,12 +769,12 @@ class StudyWindow(tk.Toplevel):
 
     def _update_nav_labels(self) -> None:
         total = len(self.questions)
-        self.progress_label.configure(text=f"第 {self.idx + 1} / {total} 题")
+        self.progress_label.configure(text=tr('第 {0} / {1} 题', self.idx + 1, total))
         self.progress_bar.configure(maximum=max(1, total), value=self.idx + 1)
         if self.mode == "recite":
-            self.answered_label.configure(text=f"共 {total} 题 · 背题模式不记录成绩")
+            self.answered_label.configure(text=tr('共 {0} 题 · 背题模式不记录成绩', total))
         else:
-            self.answered_label.configure(text=f"已答 {self.study.answered_count()} / {total}")
+            self.answered_label.configure(text=tr('已答 {0} / {1}', self.study.answered_count(), total))
         self.prev_btn.configure(state="normal" if self.idx > 0 else "disabled")
         self.next_btn.configure(state="normal" if self.idx < total - 1 else "disabled")
 
@@ -808,7 +810,7 @@ class StudyWindow(tk.Toplevel):
         if self.finished or self.study.is_submitted(self.idx):
             return
         if not self.study.answer_for(self.idx):
-            dialogs.show_info("提示", "请至少选择一个选项。", parent=self)
+            dialogs.show_info(tr('提示'), tr('请至少选择一个选项。'), parent=self)
             return
         self._submit_current()
 
@@ -816,7 +818,7 @@ class StudyWindow(tk.Toplevel):
         try:
             correct = self.study.submit_answer(self.idx)
         except StudyError as exc:
-            dialogs.show_info("提示", str(exc), parent=self)
+            dialogs.show_info(tr('提示'), str(exc), parent=self)
             return
         self._apply_feedback_styles(correct=correct)
         self._show_feedback(correct=correct)
@@ -873,12 +875,12 @@ class StudyWindow(tk.Toplevel):
             remaining = self.study.remaining_seconds()
             if remaining is not None:
                 if remaining <= 0 or self.study.is_expired():
-                    self.timer_label.configure(text="时间到")
+                    self.timer_label.configure(text=tr('时间到'))
                     self._finish(save=True)
                     return
-                self.timer_label.configure(text=f"剩余 {format_duration(remaining)}")
+                self.timer_label.configure(text=tr('剩余 {0}', format_duration(remaining)))
             else:
-                self.timer_label.configure(text=f"用时 {format_duration(self.study.elapsed_seconds())}")
+                self.timer_label.configure(text=tr('用时 {0}', format_duration(self.study.elapsed_seconds())))
         except Exception:
             pass
         self._tick_job = self.after(500, self._tick)
@@ -889,21 +891,21 @@ class StudyWindow(tk.Toplevel):
         if self.finished:
             return
         if self.mode == "recite":
-            if dialogs.ask_yes_no("结束背题", "确定结束背题吗？", parent=self):
+            if dialogs.ask_yes_no(tr('结束背题'), tr('确定结束背题吗？'), parent=self):
                 self._finish(save=False)
             return
         total = len(self.questions)
         unanswered = total - self.study.answered_count()
         if self.mode == "exam":
             if unanswered and not dialogs.ask_yes_no(
-                "确认交卷", f"还有 {unanswered} 道题未作答，确定交卷吗？", parent=self
+                tr('确认交卷'), tr('还有 {0} 道题未作答，确定交卷吗？', unanswered), parent=self
             ):
                 return
             self._finish(save=True)
             return
         if unanswered and not dialogs.ask_yes_no(
-            "结束练习",
-            f"还有 {unanswered} 道题未作答，确定结束吗？\n已提交的题目会保存到历史记录与错题本。",
+            tr('结束练习'),
+            tr('还有 {0} 道题未作答，确定结束吗？\n已提交的题目会保存到历史记录与错题本。', unanswered),
             parent=self
         ):
             return
@@ -957,20 +959,20 @@ class StudyWindow(tk.Toplevel):
         if self.finished:
             return
         if self.mode == "exam":
-            if dialogs.ask_yes_no("退出考试", "确定退出吗？本次考试不会保存。", parent=self):
+            if dialogs.ask_yes_no(tr('退出考试'), tr('确定退出吗？本次考试不会保存。'), parent=self):
                 self._finish(save=False)
             return
         if self.mode == "recite":
-            if dialogs.ask_yes_no("退出背题", "确定退出背题吗？", parent=self):
+            if dialogs.ask_yes_no(tr('退出背题'), tr('确定退出背题吗？'), parent=self):
                 self._finish(save=False)
             return
         answer = dialogs.ask_yes_no_cancel(
-            "退出练习",
-            "已提交的题目要保存到历史记录与错题本吗？",
+            tr('退出练习'),
+            tr('已提交的题目要保存到历史记录与错题本吗？'),
             parent=self,
-            yes_label="保存",
-            no_label="不保存",
-            cancel_label="取消",
+            yes_label=tr('保存'),
+            no_label=tr('不保存'),
+            cancel_label=tr('取消'),
         )
         if answer is None:
             return

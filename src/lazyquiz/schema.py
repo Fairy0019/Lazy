@@ -8,9 +8,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .diagnostics import Issue
+from .i18n import tr
 
 SCHEMA_VERSION = "1.0"
-GENERATOR = "lazyquiz 0.9.1"
+GENERATOR = "lazyquiz 1.0.0"
 OBJECTIVE_TYPES = ("single", "multiple", "judge")
 # Reference-answer cards: no automatic grading; show / recall / self-assess.
 # "reference" is the generic catch-all for future direct-compare types
@@ -190,83 +191,83 @@ def validate_bank(
         issues.append(Issue(code=code, message=message, severity="error", question_no=no))
 
     if not isinstance(data, dict):
-        error("bank.not_object", "题库顶层必须是一个 JSON 对象")
+        error("bank.not_object", tr('题库顶层必须是一个 JSON 对象'))
         return issues
 
     version = data.get("schema_version")
     if version is not None and version != SCHEMA_VERSION:
-        error("bank.schema_version", f"不支持的 schema_version：{version!r}（当前支持 {SCHEMA_VERSION}）")
+        error("bank.schema_version", tr('不支持的 schema_version：{0!r}（当前支持 {1}）', version, SCHEMA_VERSION))
 
     meta = data.get("bank")
     if meta is not None and not isinstance(meta, dict):
-        error("bank.meta_type", "bank 字段必须是对象")
+        error("bank.meta_type", tr('bank 字段必须是对象'))
         meta = {}
     meta = meta or {}
     if "name" in meta and not isinstance(meta["name"], str):
-        error("bank.name_type", "bank.name 必须是字符串")
+        error("bank.name_type", tr('bank.name 必须是字符串'))
 
     questions = data.get("questions")
     if not isinstance(questions, list):
-        error("bank.questions_missing", "缺少 questions 数组")
+        error("bank.questions_missing", tr('缺少 questions 数组'))
         return issues
     if not questions:
-        error("bank.questions_empty", "questions 为空，没有可导入的题目")
+        error("bank.questions_empty", tr('questions 为空，没有可导入的题目'))
         return issues
 
     for index, item in enumerate(questions, start=1):
         if not isinstance(item, dict):
-            error("question.not_object", f"第 {index} 题不是 JSON 对象", index)
+            error("question.not_object", tr('第 {0} 题不是 JSON 对象', index), index)
             continue
 
         qtype = item.get("type")
         if qtype not in TYPES:
             error(
                 "question.type",
-                f"第 {index} 题题型无效：{qtype!r}（支持 single / multiple / judge / subjective / translation / cloze / reference / numeric）",
+                tr('第 {0} 题题型无效：{1!r}（支持 single / multiple / judge / subjective / translation / cloze / reference / numeric）', index, qtype),
                 index,
             )
 
         stem = item.get("stem")
         if not isinstance(stem, str) or not stem.strip():
-            error("question.stem", f"第 {index} 题题干为空", index)
+            error("question.stem", tr('第 {0} 题题干为空', index), index)
 
         # Shared optional fields (validated for every question type).
         for field_name in ("analysis", "chapter", "material"):
             value = item.get(field_name, "")
             if value is not None and not isinstance(value, str):
-                error("question.text_type", f"第 {index} 题 {field_name} 必须是字符串", index)
+                error("question.text_type", tr('第 {0} 题 {1} 必须是字符串', index, field_name), index)
         tags = item.get("tags")
         if tags is not None and not (
             isinstance(tags, list) and all(isinstance(tag, str) for tag in tags)
         ):
-            error("question.tags_type", f"第 {index} 题 tags 必须是字符串数组", index)
+            error("question.tags_type", tr('第 {0} 题 tags 必须是字符串数组', index), index)
         difficulty = item.get("difficulty")
         if difficulty is not None and (
             isinstance(difficulty, bool) or not isinstance(difficulty, int) or not 1 <= difficulty <= 5
         ):
-            error("question.difficulty", f"第 {index} 题 difficulty 必须是 1-5 的整数", index)
+            error("question.difficulty", tr('第 {0} 题 difficulty 必须是 1-5 的整数', index), index)
 
         if qtype in REFERENCE_TYPES:
             # Reference-answer cards never use options / letter answers.
             category = item.get("category", "")
             if category is not None and not isinstance(category, str):
-                error("question.category_type", f"第 {index} 题 category 必须是字符串", index)
+                error("question.category_type", tr('第 {0} 题 category 必须是字符串', index), index)
             reference_answer = item.get("reference_answer", "")
             if reference_answer is not None and not isinstance(reference_answer, str):
                 error(
                     "question.reference_answer_type",
-                    f"第 {index} 题 reference_answer 必须是字符串（可为空）",
+                    tr('第 {0} 题 reference_answer 必须是字符串（可为空）', index),
                     index,
                 )
             points = item.get("answer_points", [])
             if points is not None and not isinstance(points, list):
-                error("question.answer_points_type", f"第 {index} 题 answer_points 必须是数组", index)
+                error("question.answer_points_type", tr('第 {0} 题 answer_points 必须是数组', index), index)
                 points = []
             for point_index, point in enumerate(points or [], start=1):
                 if not isinstance(point, dict):
                     error(
                         "question.answer_point_type",
-                        f"第 {index} 题第 {point_index} 个要点不是对象",
+                        tr('第 {0} 题第 {1} 个要点不是对象', index, point_index),
                         index,
                     )
                     continue
@@ -274,7 +275,7 @@ def validate_bank(
                 if not isinstance(text, str) or not text.strip():
                     error(
                         "question.answer_point_text",
-                        f"第 {index} 题第 {point_index} 个要点内容为空",
+                        tr('第 {0} 题第 {1} 个要点内容为空', index, point_index),
                         index,
                     )
                 keywords = point.get("keywords", [])
@@ -284,19 +285,19 @@ def validate_bank(
                 ):
                     error(
                         "question.answer_point_keywords",
-                        f"第 {index} 题第 {point_index} 个要点的 keywords 必须是非空字符串数组",
+                        tr('第 {0} 题第 {1} 个要点的 keywords 必须是非空字符串数组', index, point_index),
                         index,
                     )
             blanks = item.get("blanks")
             if blanks is not None:
                 if not isinstance(blanks, list):
-                    error("question.blanks_type", f"第 {index} 题 blanks 必须是数组", index)
+                    error("question.blanks_type", tr('第 {0} 题 blanks 必须是数组', index), index)
                 else:
                     for blank_index, blank in enumerate(blanks, start=1):
                         if not isinstance(blank, dict):
                             error(
                                 "question.blank_type",
-                                f"第 {index} 题第 {blank_index} 个填空项不是对象",
+                                tr('第 {0} 题第 {1} 个填空项不是对象', index, blank_index),
                                 index,
                             )
                             continue
@@ -308,7 +309,7 @@ def validate_bank(
                         ):
                             error(
                                 "question.blank_answers",
-                                f"第 {index} 题第 {blank_index} 个填空项需要非空的 answers 字符串数组",
+                                tr('第 {0} 题第 {1} 个填空项需要非空的 answers 字符串数组', index, blank_index),
                                 index,
                             )
                         if "case_sensitive" in blank and not isinstance(
@@ -316,14 +317,14 @@ def validate_bank(
                         ):
                             error(
                                 "question.blank_case_sensitive",
-                                f"第 {index} 题第 {blank_index} 个填空项的 case_sensitive 必须是布尔值",
+                                tr('第 {0} 题第 {1} 个填空项的 case_sensitive 必须是布尔值', index, blank_index),
                                 index,
                             )
             numeric_answer = item.get("numeric_answer", "")
             if numeric_answer is not None and not isinstance(numeric_answer, (str, int, float)):
                 error(
                     "question.numeric_answer_type",
-                    f"第 {index} 题 numeric_answer 必须是字符串或数字",
+                    tr('第 {0} 题 numeric_answer 必须是字符串或数字', index),
                     index,
                 )
             elif numeric_answer not in (None, ""):
@@ -332,7 +333,7 @@ def validate_bank(
                 if parse_number(numeric_answer) is None:
                     error(
                         "question.numeric_answer_value",
-                        f"第 {index} 题 numeric_answer 不是有效数值：{numeric_answer!r}",
+                        tr('第 {0} 题 numeric_answer 不是有效数值：{1!r}', index, numeric_answer),
                         index,
                     )
             tolerance = item.get("numeric_tolerance", 0)
@@ -344,14 +345,14 @@ def validate_bank(
                 ):
                     error(
                         "question.numeric_tolerance",
-                        f"第 {index} 题 numeric_tolerance 必须是非负数字",
+                        tr('第 {0} 题 numeric_tolerance 必须是非负数字', index),
                         index,
                     )
             unit = item.get("numeric_unit", "")
             if unit is not None and not isinstance(unit, str):
                 error(
                     "question.numeric_unit_type",
-                    f"第 {index} 题 numeric_unit 必须是字符串",
+                    tr('第 {0} 题 numeric_unit 必须是字符串', index),
                     index,
                 )
             continue
@@ -361,59 +362,59 @@ def validate_bank(
         if options is None:
             options = []
         if not isinstance(options, list):
-            error("question.options_type", f"第 {index} 题 options 必须是数组", index)
+            error("question.options_type", tr('第 {0} 题 options 必须是数组', index), index)
             options = []
         for position, option in enumerate(options, start=1):
             if not isinstance(option, dict):
-                error("question.option_type", f"第 {index} 题第 {position} 个选项不是对象", index)
+                error("question.option_type", tr('第 {0} 题第 {1} 个选项不是对象', index, position), index)
                 continue
             key = option.get("key")
             text = option.get("text")
             if not isinstance(key, str) or not _KEY_RE.match(key):
-                error("question.option_key", f"第 {index} 题选项编号无效：{key!r}（应为 A-H）", index)
+                error("question.option_key", tr('第 {0} 题选项编号无效：{1!r}（应为 A-H）', index, key), index)
                 continue
             if key in option_keys:
-                error("question.option_duplicate", f"第 {index} 题选项编号重复：{key}", index)
+                error("question.option_duplicate", tr('第 {0} 题选项编号重复：{1}', index, key), index)
             option_keys.append(key)
             if not isinstance(text, str) or not text.strip():
-                error("question.option_text", f"第 {index} 题选项 {key} 内容为空", index)
+                error("question.option_text", tr('第 {0} 题选项 {1} 内容为空', index, key), index)
 
         if qtype == "judge":
             expected = ["A", "B"]
             if option_keys and sorted(option_keys) != expected:
-                error("question.judge_options", f"第 {index} 题为判断题，options 只能是 A（对）/ B（错）或省略", index)
+                error("question.judge_options", tr('第 {0} 题为判断题，options 只能是 A（对）/ B（错）或省略', index), index)
             option_keys = expected
         elif qtype in ("single", "multiple"):
             if len(option_keys) < 2:
-                error("question.options_count", f"第 {index} 题至少需要 2 个选项", index)
+                error("question.options_count", tr('第 {0} 题至少需要 2 个选项', index), index)
 
         answer = item.get("answer")
         if not isinstance(answer, list):
-            error("question.answer_type", f"第 {index} 题 answer 必须是数组", index)
+            error("question.answer_type", tr('第 {0} 题 answer 必须是数组', index), index)
             answer = []
         if not answer and not allow_missing_answers:
-            error("question.answer_missing", f"第 {index} 题缺少答案", index)
+            error("question.answer_missing", tr('第 {0} 题缺少答案', index), index)
         clean_answer: list[str] = []
         for token in answer:
             if not isinstance(token, str) or not _KEY_RE.match(token):
-                error("question.answer_token", f"第 {index} 题答案项无效：{token!r}（应为 A-H）", index)
+                error("question.answer_token", tr('第 {0} 题答案项无效：{1!r}（应为 A-H）', index, token), index)
                 continue
             if token in clean_answer:
-                error("question.answer_duplicate", f"第 {index} 题答案重复：{token}", index)
+                error("question.answer_duplicate", tr('第 {0} 题答案重复：{1}', index, token), index)
                 continue
             clean_answer.append(token)
         if clean_answer:
             if qtype == "single" and len(clean_answer) != 1:
-                error("question.single_answer", f"第 {index} 题为单选题，答案必须有且只有 1 个", index)
+                error("question.single_answer", tr('第 {0} 题为单选题，答案必须有且只有 1 个', index), index)
             if qtype == "judge":
                 if len(clean_answer) != 1 or clean_answer[0] not in ("A", "B"):
-                    error("question.judge_answer", f"第 {index} 题为判断题，答案只能是 A（对）或 B（错）", index)
+                    error("question.judge_answer", tr('第 {0} 题为判断题，答案只能是 A（对）或 B（错）', index), index)
             if qtype in ("single", "multiple"):
                 outside = [key for key in clean_answer if key not in option_keys]
                 if outside:
                     error(
                         "question.answer_out_of_range",
-                        f"第 {index} 题答案 {', '.join(outside)} 不在选项中",
+                        tr('第 {0} 题答案 {1} 不在选项中', index, ', '.join(outside)),
                         index,
                     )
 

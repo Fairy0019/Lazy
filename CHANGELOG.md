@@ -2,6 +2,30 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.0.0] - 2026-12-30
+
+**首个正式版（First stable release）**。在 0.9.x 全部功能基础上补齐导入审校收尾、科目管理、全局字体与多语言，并完整替换系统文件对话框。
+
+### Added
+
+- **界面语言切换（简体中文 / English / 繁體中文）**：新增 `i18n.py`（`tr()` 支持 `{0}` / `{name}` 模板）+ `i18n_en.py`（全部界面字符串英文翻译）+ `zh_hant_data.py`（OpenCC 简繁字符映射 + 常用界面用语短语修正）；设置页「外观 → 界面语言」即时切换并持久化到 `settings.json`，全部页面、弹窗、练习 / 考试 / 主观题窗口、文件选择器随之切换；题库名称与题目内容保持原文。
+- **全局界面字体切换**：设置页「外观 → 界面字体」可选 **系统默认（微软雅黑）** / **像素字体（我的世界风，Fusion Pixel）** / **OpenCode 同款（Inter）**；`assets/fonts/` 随包离线自带 `fusion-pixel.ttf` 与 `InterVariable.ttf`（均为 SIL OFL 1.1，附许可证文本）；通过 Windows `AddFontResourceExW` 仅进程内加载，不写系统字体目录。
+- **科目可自行修改**：新增常见科目预设（语文 / 数学 / 英语 / 思想政治 / 历史 / 地理 / 物理 / 化学 / 生物 / 计算机基础 / 专业课 / 其他）与自定义科目名称；审校页摘要卡新增「科目」可编辑下拉框；首页题库卡片新增「修改科目」按钮；题库管理页新增「修改科目」按钮；`BankLibrary.update_subject()` 原子写回题库 JSON 的 `bank.subject`。
+- **自绘文件选择 / 保存对话框**：新增 `dialogs.FileDialog` / `ask_open_file` / `ask_save_file`，支持位置栏、上一级、常用位置、类型筛选、双击进入 / 选择、覆盖确认；按钮 `takefocus=0`、不调用 `focus_set` / `focus_force`，打开时焦点停留在对话框本身，**不会自动跳到“保存(S)”**。全部 GUI 代码不再使用 `tkinter.filedialog`。
+- **关闭文档 / 保存后返回选择界面**：审校页顶部新增「关闭文档」按钮（未保存修改先确认放弃）；保存为 JSON 成功提示后自动关闭当前文档并回到导入选择界面，不再停留在已载入界面。
+- 新增 `tests/test_i18n.py`：语言规范化与模板、全部界面与动态字符串英文翻译覆盖 + 占位符一致性、繁简用语、科目规范化、设置持久化、字体资源存在、题库修改科目、审校科目录入、题库名称默认取导入文件名。
+- 新增 `tests/test_gui_smoke.py` 覆盖：保存后回到选择界面、审校科目录入、首页修改科目、字体 / 语言即时切换、自绘文件对话框不聚焦按钮。
+
+### Changed
+
+- 题库名称默认始终取导入文件主文件名（源码提取与 AI 提取一致），仍可随时在审校页手动修改。
+- 版本号统一更新到 **1.0.0**（`__version__`、`pyproject.toml`、Windows 版本资源、`GENERATOR`、示例题库、文档与发布包名 `LazyQuiz-v1.0.0-windows-x64.zip`）。
+- 打包脚本将 `assets/fonts` 一并打入安装包与 zip，字体随包离线可用。
+
+### Tests
+
+- 核心测试 **212 passed, 2 skipped**；可选 GUI 集成测试通过（`LAZY_TEST_GUI=1`）；`ruff check src tests scripts` 通过；人工截图检查三套字体、简体 / 繁體 / English 界面与自绘文件 / 科目 / 确认对话框。
+
 ## [0.9.1] - 2026-12-30
 
 ### Fixed

@@ -273,5 +273,6 @@ def test_no_native_messagebox_or_focus_force_remains_in_gui_source():
     for path in gui_dir.glob("*.py"):
         text = path.read_text(encoding="utf-8")
         assert "messagebox." not in text, f"{path.name} still uses native messagebox"
+        assert "filedialog." not in text, f"{path.name} still uses native file dialogs"
         assert "default=messagebox" not in text, f"{path.name} still forces a dialog default button"
         assert "focus_force" not in text, f"{path.name} still force-focuses a window"

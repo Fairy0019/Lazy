@@ -19,6 +19,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+from .i18n import tr
 from .schema import REFERENCE_TYPES, TYPE_LABELS, question_key
 from .storage import resolve_data_dir
 
@@ -151,7 +152,7 @@ def rate_progress(
     """Return updated progress fields after one self-rating (pure function)."""
 
     if rating not in RATING_LABELS:
-        raise ValueError(f"未知自评：{rating!r}")
+        raise ValueError(tr('未知自评：{0!r}', rating))
     moment = now or _dt.datetime.now()
     previous = dict(progress or {})
     stage_before = int(previous.get("stage") or 0)
@@ -224,13 +225,13 @@ def due_display(progress: dict | None, *, cram: bool = False) -> str:
 
     data = _progress_from_record(progress)
     if data["needs_work"]:
-        return "待巩固（无固定日期）"
+        return tr('待巩固（无固定日期）')
     due = parse_due(data.get("due_at"))
     if due is None:
         return "—"
     text = due.strftime("%Y-%m-%d")
     if cram:
-        text += "（冲刺忽略）"
+        text += tr('（冲刺忽略）')
     return text
 
 
@@ -427,7 +428,7 @@ def _attach_progress(question: dict, progress: dict | None, *, now, cram) -> dic
     status_key = card_status(state, now=now, cram=cram)
     item["_progress"] = state
     item["_status"] = status_key
-    item["_status_label"] = STATUS_LABELS[status_key]
+    item["_status_label"] = tr(STATUS_LABELS[status_key])
     return item
 
 
@@ -559,7 +560,7 @@ def merge_progress_into_item(item: dict, record: dict | None, *, now=None, cram=
     status = card_status(state, now=now, cram=cram)
     updated["_progress"] = state
     updated["_status"] = status
-    updated["_status_label"] = STATUS_LABELS[status]
+    updated["_status_label"] = tr(STATUS_LABELS[status])
     if record and record.get("reference_answer"):
         updated["reference_answer"] = record.get("reference_answer") or updated.get("reference_answer", "")
         updated["answer_points"] = _decode_points(record.get("answer_points_json"))
@@ -571,4 +572,4 @@ def type_display_label(question: dict) -> str:
     category = str(question.get("category") or "").strip()
     if qtype in REFERENCE_TYPES and category:
         return category
-    return TYPE_LABELS.get(qtype, qtype or "对照题")
+    return tr(TYPE_LABELS.get(qtype, qtype or "对照题"))

@@ -78,10 +78,21 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert session.stats()["issues"] == 0
         assert app.qstatus_badge.cget("text") == "✓ 本题无误"
 
-        # Save via the toolbar handler with native dialogs mocked out.
+        # Type switch to judge keeps the editor UI consistent.
+        app.qtype_var.set("judge")
+        app._on_type_changed()
+        app.update()
+        assert session.questions[0].type == "judge"
+        assert [(o.key, o.text) for o in session.questions[0].options] == [("A", "对"), ("B", "错")]
+        # Subject can be edited from the review summary card.
+        app.subject_var.set("数学")
+        app.update()
+        assert session.bank.subject == "数学"
+
+        # Save via the toolbar handler with the in-app file dialog mocked out.
         out = tmp_path / "saved.json"
         with (
-            mock.patch("lazyquiz.gui.app.filedialog.asksaveasfilename", return_value=str(out)),
+            mock.patch("lazyquiz.gui.dialogs.ask_save_file", return_value=str(out)),
             mock.patch("lazyquiz.gui.dialogs.show_info") as show_info,
             mock.patch("lazyquiz.gui.dialogs.ask_yes_no", return_value=True),
         ):
@@ -91,16 +102,14 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert not session.dirty
         data = json.loads(out.read_text(encoding="utf-8"))
         assert validate_bank(data) == []
+        assert data["bank"]["subject"] == "数学"
         assert data["questions"][0]["answer"] == ["A"]
         # Saved complete bank was automatically added to the local library.
         assert len(app.banks) == 1 and app.banks[0].question_count == 2
-
-        # Type switch to judge keeps the editor UI consistent.
-        app.qtype_var.set("judge")
-        app._on_type_changed()
-        app.update()
-        assert session.questions[0].type == "judge"
-        assert [(o.key, o.text) for o in session.questions[0].options] == [("A", "对"), ("B", "错")]
+        # v1.0.0: after saving, the review returns to the selection screen.
+        assert app.session is None
+        assert app.empty_card.winfo_manager() != ""
+        assert str(app.close_doc_button.cget("state")) == "disabled"
 
         # ---- Study flow: home -> quick practice -> history -----------------
         app.show_page("home")
@@ -108,7 +117,15 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert app.home_selected_bank_file == app.banks[0].path.name
         assert tuple(app.home_bank_tree["columns"]) == ("name", "subject", "objective", "reference")
         home_row = app.home_bank_tree.item(app.home_bank_tree.get_children()[0], "values")
+        assert home_row[1] == "数学"
         assert home_row[-2:] == ("2 道", "0 张")
+        # Edit subject via the home page picker and persist it to the bank JSON.
+        with mock.patch("lazyquiz.gui.dialogs.ask_subject", return_value="英语"):
+            app._on_edit_home_bank_subject()
+        app.update()
+        home_row = app.home_bank_tree.item(app.home_bank_tree.get_children()[0], "values")
+        assert home_row[1] == "英语"
+        assert json.loads(app.banks[0].path.read_text(encoding="utf-8"))["bank"]["subject"] == "英语"
         assert not hasattr(app, "home_objective_value")
         home_chapters = tuple(app.home_chapter_combo._combo.cget("values"))
         assert home_chapters == ("全部章节", "第一章 示例章节")
@@ -391,6 +408,58 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert app._collect_settings_from_ui().font_scale == 1.1
         app.font_scale_var.set("1.0")
 
+        # v1.0.0 appearance: global font family + language switching.
+        assert app.font_family_var.get() == "system"
+        assert app.language_var.get() == "zh-Hans"
+        assert app.apply_font_family("pixel") is True
+        app.update()
+        assert app.settings.font_family == "pixel"
+        assert app.font_family_var.get() == "pixel"
+        assert app.apply_font_family("system") is True
+        app.update()
+        assert app.settings.font_family == "system"
+        assert app.apply_language("en") is True
+        app.update()
+        assert app.settings.language == "en"
+        assert app.current_page == "settings"
+        assert app.page_title_label.cget("text") == "Settings"
+        assert app.nav_buttons["settings"].cget("text") == "Settings"
+        assert app.apply_language("zh-Hans") is True
+        app.update()
+        assert app.page_title_label.cget("text") == "设置"
+
+        # In-app file dialogs never focus a button (no Save button auto-focus).
+        from lazyquiz.gui import dialogs
+        from lazyquiz.gui.theme import RoundedButton
+
+        seen: dict[str, bool] = {}
+
+        def _inspect_file_dialog():
+            dlg = next(
+                (child for child in app.winfo_children() if isinstance(child, dialogs.FileDialog)),
+                None,
+            )
+            if dlg is None:
+                app.after(40, _inspect_file_dialog)
+                return
+            app.update()
+            focused = dlg.focus_get()
+            seen["no_button_focus"] = not isinstance(focused, RoundedButton)
+            seen["opened"] = True
+            dlg._on_close()
+
+        app.after(120, _inspect_file_dialog)
+        chosen = dialogs.ask_save_file(
+            app,
+            "保存题库 JSON",
+            initialdir=str(tmp_path),
+            initialfile="x.json",
+            defaultextension=".json",
+            filetypes=[("JSON 文件", "*.json")],
+        )
+        assert chosen is None
+        assert seen.get("opened") is True and seen.get("no_button_focus") is True
+
         # Export current list via the real handler (save dialog mocked).
         app.show_page("subjective")
         app.update()
@@ -398,10 +467,7 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         app.update()
         html_out = tmp_path / "cards.html"
         with (
-            mock.patch(
-                "lazyquiz.gui.subjective_pages.filedialog.asksaveasfilename",
-                return_value=str(html_out),
-            ),
+            mock.patch("lazyquiz.gui.dialogs.ask_save_file", return_value=str(html_out)),
             mock.patch("lazyquiz.gui.dialogs.show_info") as export_info,
         ):
             app._on_export_subjective("html")
@@ -430,9 +496,7 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         app.update()
         assert app.session.questions[1].reference_answer == "补充后的参考答案。"
         with (
-            mock.patch(
-                "lazyquiz.gui.app.filedialog.asksaveasfilename", return_value=str(subj_path)
-            ),
+            mock.patch("lazyquiz.gui.dialogs.ask_save_file", return_value=str(subj_path)),
             mock.patch("lazyquiz.gui.dialogs.show_info") as save_info,
             mock.patch("lazyquiz.gui.dialogs.ask_yes_no", return_value=True),
         ):

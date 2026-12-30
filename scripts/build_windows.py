@@ -8,7 +8,7 @@ Usage (from the repository root, inside the venv that has ``.[ocr,build]``)::
 
 Output:
     dist/LazyQuiz/LazyQuiz.exe        (windowed app, onedir)
-    dist/LazyQuiz-v0.9.1-windows-x64.zip
+    dist/LazyQuiz-v1.0.0-windows-x64.zip
 """
 
 from __future__ import annotations
@@ -76,6 +76,7 @@ def build(include_ocr: bool = True) -> Path:
         (ROOT / "examples" / "demo_bank.json", "examples"),
         (ROOT / "assets" / "app.ico", "assets"),
         (ROOT / "assets" / "app.png", "assets"),
+        (ROOT / "assets" / "fonts", "assets/fonts"),
         (ROOT / "docs", "docs"),
         (ROOT / "ai-pack" / "README.md", "ai-pack"),
         (ROOT / "LICENSE", "."),

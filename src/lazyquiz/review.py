@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 from .diagnostics import Issue
+from .i18n import tr
 from .pipeline import ExtractionResult
 from .reference import build_answer_points
 from .schema import OBJECTIVE_TYPES, REFERENCE_TYPES, TYPES, Bank, Option, Question, validate_bank
@@ -51,8 +52,8 @@ class SaveValidationError(ValueError):
     def __init__(self, issues: list[Issue]) -> None:
         self.issues = issues
         lines = "\n".join(f"- {issue.message}" for issue in issues[:8])
-        more = f"\n…… 还有 {len(issues) - 8} 条" if len(issues) > 8 else ""
-        super().__init__(f"题库仍有结构问题，无法保存：\n{lines}{more}")
+        more = tr('\n…… 还有 {0} 条', len(issues) - 8) if len(issues) > 8 else ""
+        super().__init__(tr('题库仍有结构问题，无法保存：\n{0}{1}', lines, more))
 
 
 def check_question(question: Question) -> list[Issue]:
@@ -64,13 +65,13 @@ def check_question(question: Question) -> list[Issue]:
     def add(code: str, message: str) -> None:
         issues.append(Issue(code=code, message=message, severity="warning", question_no=number))
 
-    stem_preview = preview(question.stem) or "无题干"
+    stem_preview = preview(question.stem) or tr('无题干')
     if not question.stem.strip():
-        add("empty_stem", f"第 {number} 题题干为空")
+        add("empty_stem", tr('第 {0} 题题干为空', number))
 
     qtype = question.type
     if qtype not in TYPES:
-        add("question_type", f"第 {number} 题题型无效：{qtype!r}")
+        add("question_type", tr('第 {0} 题题型无效：{1!r}', number, qtype))
         return issues
 
     if qtype in REFERENCE_TYPES:
@@ -78,17 +79,17 @@ def check_question(question: Question) -> list[Issue]:
         # legitimate "no-answer card", not an error.
         for position, point in enumerate(question.answer_points or [], start=1):
             if not isinstance(point, dict) or not str(point.get("text", "")).strip():
-                add("empty_point_text", f"第 {number} 题第 {position} 个要点内容为空")
+                add("empty_point_text", tr('第 {0} 题第 {1} 个要点内容为空', number, position))
                 continue
             keywords = point.get("keywords")
             if keywords is not None and (
                 not isinstance(keywords, list)
                 or any(not isinstance(keyword, str) or not keyword.strip() for keyword in keywords)
             ):
-                add("empty_keyword", f"第 {number} 题第 {position} 个要点存在空关键词")
+                add("empty_keyword", tr('第 {0} 题第 {1} 个要点存在空关键词', number, position))
         for position, blank in enumerate(question.blanks or [], start=1):
             if not isinstance(blank, dict):
-                add("blank_answers_empty", f"第 {number} 题第 {position} 个填空项无法识别")
+                add("blank_answers_empty", tr('第 {0} 题第 {1} 个填空项无法识别', number, position))
                 continue
             answers = blank.get("answers")
             if not (
@@ -96,7 +97,7 @@ def check_question(question: Question) -> list[Issue]:
                 and answers
                 and all(isinstance(answer, str) and answer.strip() for answer in answers)
             ):
-                add("blank_answers_empty", f"第 {number} 题第 {position} 个填空项没有答案")
+                add("blank_answers_empty", tr('第 {0} 题第 {1} 个填空项没有答案', number, position))
         if question.type == "numeric":
             raw_numeric = str(question.numeric_answer or "").strip()
             if raw_numeric:
@@ -105,54 +106,54 @@ def check_question(question: Question) -> list[Issue]:
                 if parse_number(raw_numeric) is None:
                     add(
                         "numeric_answer_invalid",
-                        f"第 {number} 题数值答案无法识别为数字：{raw_numeric!r}",
+                        tr('第 {0} 题数值答案无法识别为数字：{1!r}', number, raw_numeric),
                     )
             try:
                 tolerance = float(question.numeric_tolerance or 0)
             except (TypeError, ValueError):
                 tolerance = -1.0
             if tolerance < 0:
-                add("numeric_tolerance_invalid", f"第 {number} 题允许误差必须是非负数字")
+                add("numeric_tolerance_invalid", tr('第 {0} 题允许误差必须是非负数字', number))
         return issues
 
     if qtype == "judge":
         if not question.answer:
-            add("missing_answer", f"第 {number} 题（{stem_preview}）还没有选择答案（对 / 错）")
+            add("missing_answer", tr('第 {0} 题（{1}）还没有选择答案（对 / 错）', number, stem_preview))
         elif len(question.answer) != 1 or question.answer[0] not in ("A", "B"):
-            add("judge_answer_count", f"第 {number} 题判断题答案只能是“对”或“错”其中一个")
+            add("judge_answer_count", tr('第 {0} 题判断题答案只能是“对”或“错”其中一个', number))
         return issues
 
     # single / multiple
     if len(question.options) < 2:
-        add("too_few_options", f"第 {number} 题至少需要 2 个选项（当前 {len(question.options)} 个）")
+        add("too_few_options", tr('第 {0} 题至少需要 2 个选项（当前 {1} 个）', number, len(question.options)))
 
     keys: list[str] = []
     seen: set[str] = set()
     for option in question.options:
         key = option.key.upper()
         if not _OPTION_KEY_RE.match(key):
-            add("option_key_invalid", f"第 {number} 题选项编号 {option.key!r} 无效（应为 A-H）")
+            add("option_key_invalid", tr('第 {0} 题选项编号 {1!r} 无效（应为 A-H）', number, option.key))
         if key in seen:
-            add("duplicate_option_key", f"第 {number} 题选项 {key} 重复")
+            add("duplicate_option_key", tr('第 {0} 题选项 {1} 重复', number, key))
         else:
             seen.add(key)
             keys.append(key)
         if not option.text.strip():
-            add("empty_option_text", f"第 {number} 题选项 {key} 内容为空")
+            add("empty_option_text", tr('第 {0} 题选项 {1} 内容为空', number, key))
 
     if not question.answer:
-        add("missing_answer", f"第 {number} 题（{stem_preview}）还没有选择答案")
+        add("missing_answer", tr('第 {0} 题（{1}）还没有选择答案', number, stem_preview))
         return issues
 
     valid_keys = set(keys)
     for key in question.answer:
         if key not in valid_keys:
-            add("answer_not_in_options", f"第 {number} 题答案 {key} 不在选项中")
+            add("answer_not_in_options", tr('第 {0} 题答案 {1} 不在选项中', number, key))
     answer_set = set(question.answer)
     if qtype == "single" and len(answer_set) != 1:
-        add("single_answer_count", f"第 {number} 题是单选题，只能有 1 个答案（当前 {len(answer_set)} 个）")
+        add("single_answer_count", tr('第 {0} 题是单选题，只能有 1 个答案（当前 {1} 个）', number, len(answer_set)))
     if qtype == "multiple" and len(answer_set) < 1:
-        add("missing_answer", f"第 {number} 题（{stem_preview}）还没有选择答案")
+        add("missing_answer", tr('第 {0} 题（{1}）还没有选择答案', number, stem_preview))
     return issues
 
 
@@ -162,7 +163,7 @@ class ReviewSession:
     def __init__(self, result: ExtractionResult) -> None:
         self.result = result
         self.source_path = result.source_path
-        self.source_name = Path(result.source_path).name if result.source_path else "未命名题库"
+        self.source_name = Path(result.source_path).name if result.source_path else tr('未命名题库')
         self.bank: Bank = Bank(
             name=result.bank.name,
             subject=result.bank.subject,
@@ -197,12 +198,18 @@ class ReviewSession:
     def set_name(self, name: str) -> None:
         cleaned = name.strip()
         self.bank.name = cleaned or (
-            Path(self.source_name).stem if self.source_name else "未命名题库"
+            Path(self.source_name).stem if self.source_name else tr('未命名题库')
         )
         self.dirty = True
 
+    def set_subject(self, subject: str) -> None:
+        cleaned = str(subject or "").strip()
+        if cleaned != self.bank.subject:
+            self.bank.subject = cleaned
+            self.dirty = True
+
     def display_name(self) -> str:
-        return self.bank.name or "未命名题库"
+        return self.bank.name or tr('未命名题库')
 
     # -- issues ------------------------------------------------------------
 

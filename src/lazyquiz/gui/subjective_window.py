@@ -21,6 +21,7 @@ from ..cards import (
     normalize_intervals,
     type_display_label,
 )
+from ..i18n import tr
 from ..reference import coverage_for_points
 from . import dialogs
 from . import theme as T
@@ -84,7 +85,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         self._numeric_result: dict | None = None
 
         self.configure(bg=T.BG)
-        self.title(title or MODE_TITLES[self.mode])
+        self.title(title or tr(MODE_TITLES[self.mode]))
         apply_icon(self)
         fit_window(self, 1020, 800, 840, 640)
         try:
@@ -137,7 +138,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.badge_label.pack(side="left")
         self.title_label = tk.Label(
             title_row,
-            text=MODE_TITLES[self.mode],
+            text=tr(MODE_TITLES[self.mode]),
             bg=T.SURFACE,
             fg=T.TEXT,
             font=T.font(self, 14, "bold"),
@@ -146,7 +147,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         if self.cram:
             tk.Label(
                 title_row,
-                text="冲刺模式 · 忽略到期日",
+                text=tr('冲刺模式 · 忽略到期日'),
                 bg=T.WARNING_SOFT,
                 fg=T.WARNING,
                 font=T.font(self, 8, "bold"),
@@ -164,7 +165,7 @@ class SubjectiveCardWindow(tk.Toplevel):
             right, text="", bg=T.SURFACE, fg=T.TEXT, font=T.font(self, 10, "bold")
         )
         self.progress_label.pack(side="left", padx=(0, T.px(self, 12)))
-        make_button(right, "关闭", self.destroy, kind="secondary", size=9, takefocus=0).pack(
+        make_button(right, tr('关闭'), self.destroy, kind="secondary", size=9, takefocus=0).pack(
             side="left"
         )
         tk.Frame(self, bg=T.BORDER, height=1).grid(row=0, column=0, sticky="sew")
@@ -175,10 +176,10 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.input_controls = tk.Frame(controls, bg=T.BG)
         self.input_controls.pack(side="left")
         tk.Label(
-            self.input_controls, text="作答方式", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)
+            self.input_controls, text=tr('作答方式'), bg=T.BG, fg=T.MUTED, font=T.font(self, 9)
         ).pack(side="left", padx=(0, T.px(self, 6)))
         self.input_radios: list[tk.Radiobutton] = []
-        for value, label in (("paper", "纸笔（先写在纸上）"), ("keyboard", "键盘（在这里打字）")):
+        for value, label in (("paper", tr('纸笔（先写在纸上）')), ("keyboard", tr('键盘（在这里打字）'))):
             radio = tk.Radiobutton(
                 self.input_controls,
                 text=label,
@@ -200,7 +201,7 @@ class SubjectiveCardWindow(tk.Toplevel):
 
         self.hints_check = tk.Checkbutton(
             controls,
-            text="显示关键词提示",
+            text=tr('显示关键词提示'),
             variable=self.hints_var,
             command=self._on_hints_changed,
             bg=T.BG,
@@ -223,7 +224,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         stem_inner = tk.Frame(stem_card, bg=T.SURFACE)
         stem_inner.pack(fill="x", padx=T.px(self, 14), pady=T.px(self, 10))
         tk.Label(
-            stem_inner, text="题目", bg=T.SURFACE, fg=T.MUTED, font=T.font(self, 8, "bold")
+            stem_inner, text=tr('题目'), bg=T.SURFACE, fg=T.MUTED, font=T.font(self, 8, "bold")
         ).pack(anchor="w")
         self.stem_text = tk.Text(
             stem_inner,
@@ -249,7 +250,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.paper_hint_card.grid(row=0, column=0, sticky="ew")
         tk.Label(
             self.paper_hint_card,
-            text="纸笔模式：先在纸上写下要点，再点击右下角“显示参考答案（空格）”。",
+            text=tr('纸笔模式：先在纸上写下要点，再点击右下角“显示参考答案（空格）”。'),
             bg=T.SURFACE,
             fg=T.PRIMARY_DARK,
             font=T.font(self, 10),
@@ -263,7 +264,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.keyboard_frame.grid_columnconfigure(0, weight=1)
         tk.Label(
             self.keyboard_frame,
-            text="你的作答（只在本机用于关键词字面提示，不上传、不判分）",
+            text=tr('你的作答（只在本机用于关键词字面提示，不上传、不判分）'),
             bg=T.BG,
             fg=T.MUTED,
             font=T.font(self, 9),
@@ -316,17 +317,17 @@ class SubjectiveCardWindow(tk.Toplevel):
         footer_actions = tk.Frame(footer_inner, bg=T.SURFACE)
         footer_actions.pack(fill="x")
         self.prev_btn = make_button(
-            footer_actions, "← 上一张", self._prev, kind="secondary", size=9, takefocus=0
+            footer_actions, tr('← 上一张'), self._prev, kind="secondary", size=9, takefocus=0
         )
         self.prev_btn.pack(side="left")
         self.next_btn = make_button(
-            footer_actions, "跳过 →", self._next, kind="secondary", size=9, takefocus=0
+            footer_actions, tr('跳过 →'), self._next, kind="secondary", size=9, takefocus=0
         )
         self.next_btn.pack(side="left", padx=(T.px(self, 8), 0))
 
         self.reveal_btn = make_button(
             footer_actions,
-            "显示参考答案（空格）",
+            tr('显示参考答案（空格）'),
             self._reveal,
             kind="primary",
             size=10,
@@ -341,9 +342,9 @@ class SubjectiveCardWindow(tk.Toplevel):
         self.rating_frame.pack(side="right")
         self.rating_buttons: dict[str, tk.Button] = {}
         for rating, label in (
-            ("unknown", "不会 (1)"),
-            ("fuzzy", "模糊 (2)"),
-            ("mastered", "掌握 (3)"),
+            ("unknown", tr('不会 (1)')),
+            ("fuzzy", tr('模糊 (2)')),
+            ("mastered", tr('掌握 (3)')),
         ):
             kind = {"unknown": "danger", "fuzzy": "secondary", "mastered": "primary"}[rating]
             button = make_button(
@@ -371,7 +372,7 @@ class SubjectiveCardWindow(tk.Toplevel):
 
         # Initial visibility; _load_card updates everything per card.
         if self.mode == "browse":
-            self.next_btn.configure(text="下一张 →")
+            self.next_btn.configure(text=tr('下一张 →'))
         self._apply_input_mode()
 
     # ------------------------------------------------------------------
@@ -410,7 +411,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         if blanks:
             tk.Label(
                 self.cloze_frame,
-                text="逐空作答（键盘）：填写每个空，揭晓后自动逐空批改（大小写 / 首尾标点 / 多余空格不敏感）",
+                text=tr('逐空作答（键盘）：填写每个空，揭晓后自动逐空批改（大小写 / 首尾标点 / 多余空格不敏感）'),
                 bg=T.BG,
                 fg=T.MUTED,
                 font=T.font(self, 9),
@@ -422,7 +423,7 @@ class SubjectiveCardWindow(tk.Toplevel):
                 row.grid_columnconfigure(1, weight=1)
                 tk.Label(
                     row,
-                    text=f"第 {idx + 1} 空",
+                    text=tr('第 {0} 空', idx + 1),
                     bg=T.BG,
                     fg=T.TEXT,
                     font=T.font(self, 9, "bold"),
@@ -438,10 +439,10 @@ class SubjectiveCardWindow(tk.Toplevel):
             unit = str(question.get("numeric_unit") or "").strip()
             extra = []
             if tolerance > 0:
-                extra.append(f"允许误差 ±{format(tolerance, 'g')}")
+                extra.append(tr('允许误差 ±{0}', format(tolerance, 'g')))
             if unit:
-                extra.append(f"单位 {unit}")
-            hint = "数值作答（键盘）：揭晓后按绝对误差自动批改"
+                extra.append(tr('单位 {0}', unit))
+            hint = tr('数值作答（键盘）：揭晓后按绝对误差自动批改')
             if extra:
                 hint += " · " + " · ".join(extra)
             tk.Label(
@@ -457,7 +458,7 @@ class SubjectiveCardWindow(tk.Toplevel):
             row.grid_columnconfigure(1, weight=1)
             tk.Label(
                 row,
-                text="你的答案",
+                text=tr('你的答案'),
                 bg=T.BG,
                 fg=T.TEXT,
                 font=T.font(self, 9, "bold"),
@@ -486,7 +487,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         self._cloze_result = None
         self._numeric_result = None
         self._set_readonly(self.stem_text, str(question.get("stem") or ""))
-        self.progress_label.configure(text=f"第 {self.index + 1} / {self.total} 张")
+        self.progress_label.configure(text=tr('第 {0} / {1} 张', self.index + 1, self.total))
         self._update_meta()
         self._clear_answer()
         # Reset input box + input controls.
@@ -525,11 +526,11 @@ class SubjectiveCardWindow(tk.Toplevel):
         progress = question.get("_progress") or {}
         status = str(question.get("_status_label") or "")
         if self.mode != "browse" and status:
-            parts.append(f"状态：{status}")
+            parts.append(tr('状态：{0}', status))
         if self.mode != "browse" and progress.get("review_count"):
             due_text = due_display(progress, cram=self.cram)
             if due_text != "—":
-                parts.append(f"下次复习：{due_text}")
+                parts.append(tr('下次复习：{0}', due_text))
         self.meta_label.configure(text="  ·  ".join(part for part in parts if part))
 
     def _set_readonly(self, widget: tk.Text, text: str) -> None:
@@ -600,14 +601,14 @@ class SubjectiveCardWindow(tk.Toplevel):
         heading = tk.Frame(self.answer_body, bg=T.SURFACE)
         heading.pack(fill="x", pady=(0, T.px(self, 4)))
         tk.Label(
-            heading, text="参考答案", bg=T.SURFACE, fg=T.TEXT, font=T.font(self, 11, "bold")
+            heading, text=tr('参考答案'), bg=T.SURFACE, fg=T.TEXT, font=T.font(self, 11, "bold")
         ).pack(side="left")
         auto_configured = bool(self._cloze_blanks(question)) or (
             question.get("type") == "numeric" and numeric_is_configured(question)
         )
         tk.Label(
             heading,
-            text="完整展示 · 客观题自动批改" if auto_configured else "完整展示 · 系统不自动判分",
+            text=tr('完整展示 · 客观题自动批改') if auto_configured else tr('完整展示 · 系统不自动判分'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=T.font(self, 8),
@@ -632,8 +633,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         else:
             tk.Label(
                 self.answer_body,
-                text="原文未提供参考答案。这是一张“无答案卡片”，仍可自评；"
-                "之后可在主观题页点击“编辑题库…”补充参考答案。",
+                text=tr('原文未提供参考答案。这是一张“无答案卡片”，仍可自评；之后可在主观题页点击“编辑题库…”补充参考答案。'),
                 bg=T.WARNING_SOFT,
                 fg=T.WARNING,
                 font=T.font(self, 10),
@@ -648,7 +648,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         if analysis:
             analysis_label = tk.Label(
                 self.answer_body,
-                text="解析：" + analysis,
+                text=tr('解析：') + analysis,
                 bg=T.SURFACE,
                 fg=T.MUTED,
                 font=T.font(self, 9),
@@ -670,14 +670,14 @@ class SubjectiveCardWindow(tk.Toplevel):
             tk.Frame(self.answer_body, bg=T.BORDER, height=1).pack(fill="x", pady=T.px(self, 10))
             tk.Label(
                 self.answer_body,
-                text="答案要点与关键词提示",
+                text=tr('答案要点与关键词提示'),
                 bg=T.SURFACE,
                 fg=T.TEXT,
                 font=T.font(self, 10, "bold"),
             ).pack(anchor="w")
             tk.Label(
                 self.answer_body,
-                text="关键词仅供回忆时自查，不等于评分；参考答案始终完整显示在上方。",
+                text=tr('关键词仅供回忆时自查，不等于评分；参考答案始终完整显示在上方。'),
                 bg=T.SURFACE,
                 fg=T.MUTED,
                 font=T.font(self, 8),
@@ -692,7 +692,7 @@ class SubjectiveCardWindow(tk.Toplevel):
                 point_header.pack(fill="x")
                 tk.Label(
                     point_header,
-                    text=f"要点 {point_index}",
+                    text=tr('要点 {0}', point_index),
                     bg=T.PRIMARY_SOFT,
                     fg=T.PRIMARY_DARK,
                     font=T.font(self, 8, "bold"),
@@ -706,8 +706,7 @@ class SubjectiveCardWindow(tk.Toplevel):
                     tk.Label(
                         point_header,
                         text=(
-                            f"已提及 {coverage_entry['hit_count']} / {coverage_entry['keyword_count']} "
-                            "个关键词（仅字面提示）"
+                            tr('已提及 {0} / {1} 个关键词（仅字面提示）', coverage_entry['hit_count'], coverage_entry['keyword_count'])
                         ),
                         bg=T.SURFACE,
                         fg=T.MUTED,
@@ -734,7 +733,7 @@ class SubjectiveCardWindow(tk.Toplevel):
         if show_hints and points and keyboard_coverage:
             tk.Label(
                 self.answer_body,
-                text="✓ 表示你的作答中出现了该关键词（含用 | 配置的同义写法）；○ 表示没有出现。",
+                text=tr('✓ 表示你的作答中出现了该关键词（含用 | 配置的同义写法）；○ 表示没有出现。'),
                 bg=T.SURFACE,
                 fg=T.MUTED,
                 font=T.font(self, 8),
@@ -787,14 +786,14 @@ class SubjectiveCardWindow(tk.Toplevel):
                 correct_count = sum(1 for item in results if item["correct"])
                 all_ok = correct_count == len(results)
                 add_label(
-                    f"逐空批改：{correct_count} / {len(results)} 空正确",
+                    tr('逐空批改：{0} / {1} 空正确', correct_count, len(results)),
                     fg=T.SUCCESS if all_ok else T.WARNING,
                     bold=True,
                     size=11,
                     pady=2,
                 )
                 add_label(
-                    "按规范化字面 / 配置的同义答案比较；仅自动批改填空，参考答案仍完整展示。",
+                    tr('按规范化字面 / 配置的同义答案比较；仅自动批改填空，参考答案仍完整展示。'),
                     fg=T.MUTED,
                     size=8,
                     pady=4,
@@ -802,49 +801,48 @@ class SubjectiveCardWindow(tk.Toplevel):
                 for item in results:
                     if item["correct"]:
                         add_label(
-                            f"第 {item['index']} 空：✓ 正确（{item['user']}）",
+                            tr('第 {0} 空：✓ 正确（{1}）', item['index'], item['user']),
                             fg=T.SUCCESS,
                             pady=1,
                         )
                     else:
-                        user = item["user"] or "未作答"
+                        user = item["user"] or tr('未作答')
                         answers = " / ".join(item["answers"])
                         add_label(
-                            f"第 {item['index']} 空：✗ 你的答案：{user} · 参考答案：{answers}",
+                            tr('第 {0} 空：✗ 你的答案：{1} · 参考答案：{2}', item['index'], user, answers),
                             fg=T.DANGER,
                             pady=1,
                         )
             else:
                 add_label(
-                    "逐空参考答案（B / C 模式下逐空自动批改）", bold=True, pady=2
+                    tr('逐空参考答案（B / C 模式下逐空自动批改）'), bold=True, pady=2
                 )
                 for index, blank in enumerate(blanks, start=1):
-                    add_label(f"第 {index} 空：{' / '.join(blank['answers'])}", pady=1)
+                    add_label(tr('第 {0} 空：{1}', index, ' / '.join(blank['answers'])), pady=1)
             return
 
         result = self._numeric_result if self.mode != "browse" else None
         if result is not None:
             if result["correct"]:
-                add_label("数值批改：✓ 正确", fg=T.SUCCESS, bold=True, size=11, pady=2)
+                add_label(tr('数值批改：✓ 正确'), fg=T.SUCCESS, bold=True, size=11, pady=2)
             else:
-                add_label("数值批改：✗ 错误", fg=T.DANGER, bold=True, size=11, pady=2)
+                add_label(tr('数值批改：✗ 错误'), fg=T.DANGER, bold=True, size=11, pady=2)
                 if result.get("parsed_user") is None:
-                    detail = f"你的答案：{result.get('user') or '未作答'}（无法识别为数字）"
+                    detail = tr('你的答案：{0}（无法识别为数字）', result.get('user') or '未作答')
                 else:
                     detail = (
-                        f"你的答案：{result.get('user') or '未作答'} · "
-                        f"参考答案：{result.get('expected_text')}"
+                        tr('你的答案：{0} · 参考答案：{1}', result.get('user') or '未作答', result.get('expected_text'))
                     )
                 add_label(detail, fg=T.DANGER, pady=2)
             tolerance = float(result.get("tolerance") or 0)
             note = (
-                f"按绝对误差比较（允许误差 ±{format(tolerance, 'g')}）"
+                tr('按绝对误差比较（允许误差 ±{0}）', format(tolerance, 'g'))
                 if tolerance > 0
-                else "精确匹配（允许误差 0）"
+                else tr('精确匹配（允许误差 0）')
             )
-            add_label(note + "；参考答案仍完整展示。", fg=T.MUTED, size=8, pady=3)
+            add_label(note + tr('；参考答案仍完整展示。'), fg=T.MUTED, size=8, pady=3)
         else:
-            add_label("数值参考答案（B / C 模式下自动批改）", bold=True, pady=2)
+            add_label(tr('数值参考答案（B / C 模式下自动批改）'), bold=True, pady=2)
             add_label(format_numeric_expected(question), size=11, pady=2)
 
     def _render_chips(self, parent, keywords: list[str], coverage_entry: dict | None) -> None:
@@ -951,7 +949,7 @@ class SubjectiveCardWindow(tk.Toplevel):
                 intervals=self.intervals,
             )
         except Exception as exc:
-            dialogs.show_error("保存进度失败", f"无法保存自评：{exc}", parent=self)
+            dialogs.show_error(tr('保存进度失败'), tr('无法保存自评：{0}', exc), parent=self)
             return
         self.ratings[self.index] = rating
         self.questions[self.index] = merge_progress_into_item(
@@ -987,12 +985,12 @@ class SubjectiveCardWindow(tk.Toplevel):
         at_end = self.index >= self.total - 1
         self.next_btn.configure(state="disabled" if at_end else "normal")
         if self.mode == "browse":
-            self.next_btn.configure(text="下一张 →")
+            self.next_btn.configure(text=tr('下一张 →'))
             self.reveal_btn.pack_forget()
             self.rating_frame.pack_forget()
             self.rated_label.pack_forget()
             self.hint_label.configure(
-                text="浏览模式不记录进度 · ← / → 切换卡片 · 空格切换关键词提示"
+                text=tr('浏览模式不记录进度 · ← / → 切换卡片 · 空格切换关键词提示')
             )
             return
 
@@ -1001,7 +999,7 @@ class SubjectiveCardWindow(tk.Toplevel):
             self.reveal_btn.pack_forget()
             self.rating_frame.pack_forget()
             self.rated_label.configure(
-                text=f"本次已自评：{RATING_LABELS[rated]}（不重复记录）"
+                text=tr('本次已自评：{0}（不重复记录）', tr(RATING_LABELS[rated]))
             )
             self.rated_label.pack(side="right")
         elif self.revealed:
@@ -1014,41 +1012,39 @@ class SubjectiveCardWindow(tk.Toplevel):
             self.reveal_btn.pack_forget()
             self.reveal_btn.pack(side="right")
 
-        self.next_btn.configure(text="下一张 →" if self.revealed else "跳过 →")
+        self.next_btn.configure(text=tr('下一张 →') if self.revealed else tr('跳过 →'))
         if self._all_done():
             counts = {key: 0 for key in RATING_ORDER}
             for value in self.ratings.values():
                 counts[value] += 1
             self.hint_label.configure(
                 text=(
-                    "本组完成："
-                    f"不会 {counts['unknown']} · 模糊 {counts['fuzzy']} · 掌握 {counts['mastered']}"
-                    " · 点击右上角“关闭”返回主观题页面"
+                    tr('本组完成：不会 {0} · 模糊 {1} · 掌握 {2} · 点击右上角“关闭”返回主观题页面', counts['unknown'], counts['fuzzy'], counts['mastered'])
                 )
             )
             return
         if rated:
             if at_end:
-                self.hint_label.configure(text="最后一张已记录；可点“← 上一张”补做未评的卡片。")
+                self.hint_label.configure(text=tr('最后一张已记录；可点“← 上一张”补做未评的卡片。'))
             else:
-                self.hint_label.configure(text="本题本次已记录，点“下一张 →”继续。")
+                self.hint_label.configure(text=tr('本题本次已记录，点“下一张 →”继续。'))
         elif self.revealed:
             if at_end:
-                self.hint_label.configure(text="自评：1 不会 · 2 模糊 · 3 掌握（本题是最后一张）")
+                self.hint_label.configure(text=tr('自评：1 不会 · 2 模糊 · 3 掌握（本题是最后一张）'))
             else:
-                self.hint_label.configure(text="自评：1 不会 · 2 模糊 · 3 掌握")
+                self.hint_label.configure(text=tr('自评：1 不会 · 2 模糊 · 3 掌握'))
         elif self._has_auto_input(self._current()):
             self.hint_label.configure(
-                text="填写后点右下角「显示参考答案」或按 Ctrl+Enter 自动批改 · ←/→ 跳过"
+                text=tr('填写后点右下角「显示参考答案」或按 Ctrl+Enter 自动批改 · ←/→ 跳过')
             )
         else:
             if self.input_var.get() == "keyboard":
                 self.hint_label.configure(
-                    text="在输入框里作答后，点右下角「显示参考答案」或按 Ctrl+Enter · ←/→ 跳过"
+                    text=tr('在输入框里作答后，点右下角「显示参考答案」或按 Ctrl+Enter · ←/→ 跳过')
                 )
             else:
                 self.hint_label.configure(
-                    text="先在纸上作答，再点右下角「显示参考答案」或按空格 / 回车 · ←/→ 跳过"
+                    text=tr('先在纸上作答，再点右下角「显示参考答案」或按空格 / 回车 · ←/→ 跳过')
                 )
 
     # ------------------------------------------------------------------

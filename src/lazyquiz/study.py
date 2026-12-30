@@ -9,6 +9,7 @@ import random
 import time
 from collections.abc import Iterable
 
+from .i18n import tr
 from .schema import REFERENCE_TYPES, TYPE_LABELS, question_key
 
 MODE_LABELS = {
@@ -67,7 +68,7 @@ def filter_by_chapter(questions: Iterable[dict], chapter: str | None) -> list[di
     """Keep questions from one chapter; empty / 全部章节 means no filtering."""
 
     name = str(chapter or "").strip()
-    if not name or name == ALL_CHAPTERS:
+    if not name or name in (ALL_CHAPTERS, tr(ALL_CHAPTERS)):
         return list(questions)
     return [question for question in questions if str(question.get("chapter") or "").strip() == name]
 
@@ -97,11 +98,11 @@ def sample_exam(
 def display_answer(qtype: str, answer: Iterable[str] | None) -> str:
     keys = [str(key) for key in (answer or [])]
     if not keys:
-        return "（未作答）"
+        return tr('（未作答）')
     if qtype == "judge":
-        mapping = {"A": "对", "B": "错"}
-        return "、".join(mapping.get(key.upper(), key) for key in keys)
-    return "、".join(keys)
+        mapping = {"A": tr("对"), "B": tr("错")}
+        return tr("、").join(mapping.get(key.upper(), key) for key in keys)
+    return tr("、").join(keys)
 
 
 def format_duration(seconds: float | int) -> str:
@@ -122,9 +123,9 @@ def format_question_text(
     label = (
         str(question.get("category") or "").strip()
         if qtype in REFERENCE_TYPES
-        else TYPE_LABELS.get(qtype, qtype)
+        else tr(TYPE_LABELS.get(qtype, qtype))
     )
-    head = f"【{label or TYPE_LABELS.get(qtype, qtype)}】"
+    head = tr("【{0}】", label or tr(TYPE_LABELS.get(qtype, qtype)))
     if question.get("chapter"):
         head += f" {question['chapter']}"
     if question.get("bank_name"):
@@ -133,34 +134,37 @@ def format_question_text(
     if qtype in REFERENCE_TYPES:
         lines = [head]
         if material:
-            lines.extend(["材料：", material, ""])
+            lines.extend([tr('材料：'), material, ""])
         lines.extend([str(question.get("stem", "")), ""])
         reference = str(question.get("reference_answer") or "").strip()
         if reference:
-            lines.append("参考答案：")
+            lines.append(tr('参考答案：'))
             lines.append(reference)
         else:
-            lines.append("参考答案：（原文未提供）")
+            lines.append(tr('参考答案：（原文未提供）'))
         if question.get("analysis"):
             lines.append("")
-            lines.append("解析：" + str(question["analysis"]))
+            lines.append(tr('解析：') + str(question["analysis"]))
         return "\n".join(lines)
     lines = [head]
     if material:
-        lines.extend(["材料：", material, ""])
+        lines.extend([tr('材料：'), material, ""])
     lines.extend([str(question.get("stem", "")), ""])
     for option in question.get("options") or []:
-        lines.append(f"{option.get('key', '?')}. {option.get('text', '')}")
+        option_text = str(option.get("text", ""))
+        if qtype == "judge" and option_text in ("对", "错"):
+            option_text = tr(option_text)
+        lines.append(f"{option.get('key', '?')}. {option_text}")
     if show_answer:
         lines.append("")
-        lines.append("正确答案：" + display_answer(qtype, question.get("answer", [])))
+        lines.append(tr('正确答案：') + display_answer(qtype, question.get("answer", [])))
     if user_answer is not None:
-        lines.append("你的答案：" + display_answer(qtype, user_answer))
+        lines.append(tr('你的答案：') + display_answer(qtype, user_answer))
     if question.get("analysis"):
-        lines.append("解析：" + str(question["analysis"]))
+        lines.append(tr('解析：') + str(question["analysis"]))
     if wrong_count is not None:
         lines.append("")
-        lines.append(f"累计答错 {wrong_count} 次")
+        lines.append(tr('累计答错 {0} 次', wrong_count))
     return "\n".join(lines)
 
 
@@ -245,7 +249,7 @@ class StudySession:
         start_ts: float | None = None,
     ) -> None:
         if mode not in MODES:
-            raise StudyError(f"未知模式：{mode}")
+            raise StudyError(tr('未知模式：{0}', mode))
         self.questions: list[dict] = []
         for index, question in enumerate(questions, start=1):
             item = copy.deepcopy(question)
@@ -296,9 +300,9 @@ class StudySession:
         """
 
         if self.finished:
-            raise StudyError("本次练习已结束")
+            raise StudyError(tr('本次练习已结束'))
         if not 0 <= index < self.total:
-            raise StudyError("题目序号超出范围")
+            raise StudyError(tr('题目序号超出范围'))
         if self.mode == "recite":
             return []
         if self.mode != "exam" and index in self.submitted:
@@ -324,13 +328,13 @@ class StudySession:
         """Submit the current answer for an instant-feedback mode."""
 
         if self.mode not in INSTANT_MODES:
-            raise StudyError("当前模式不支持立即提交")
+            raise StudyError(tr('当前模式不支持立即提交'))
         if self.finished:
-            raise StudyError("本次练习已结束")
+            raise StudyError(tr('本次练习已结束'))
         if not 0 <= index < self.total:
-            raise StudyError("题目序号超出范围")
+            raise StudyError(tr('题目序号超出范围'))
         if not self.answers.get(index):
-            raise StudyError("请先选择答案")
+            raise StudyError(tr('请先选择答案'))
         self.submitted.add(index)
         return is_correct_answer(self.questions[index], self.answers[index])
 

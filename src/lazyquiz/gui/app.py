@@ -16,13 +16,13 @@ import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, ttk
-from tkinter import font as tkfont
+from tkinter import ttk
 
-from .. import __version__
+from .. import __version__, i18n
 from ..auto_grade import build_cloze_blanks
 from ..cards import SubjectiveDeck
 from ..history import HistoryStore
+from ..i18n import subject_choices, subject_display, subject_from_display, tr
 from ..library import BankLibrary
 from ..pipeline import ExtractionResult, extract_file
 from ..review import ReviewSession, SaveValidationError
@@ -60,7 +60,22 @@ RADIO_TYPE_LABELS = {
     "translation": "翻译",
     "cloze": "填空",
     "reference": "对照",
+    "numeric": "数值",
 }
+
+
+def _type_filter_labels() -> list[str]:
+    return [tr(key) for key in TYPE_FILTERS]
+
+
+def _type_filter_value(label: object) -> str | None:
+    """Resolve a (possibly localized) type filter label to its stored code."""
+
+    text = str(label or "")
+    for key, value in TYPE_FILTERS.items():
+        if text in (key, tr(key)):
+            return value
+    return None
 
 
 def _enable_dpi_awareness() -> None:
@@ -111,16 +126,18 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             self.tk.call("tk", "scaling", self.winfo_fpixels("1i") / 72.0)
         except Exception:
             pass
-        self.family = self._pick_font_family()
-
         # Local data services ------------------------------------------
         self.data_dir = resolve_data_dir(data_dir)
         self.library = BankLibrary(self.data_dir / "banks")
         self.history = HistoryStore(self.data_dir / "history.db")
         self.subjective_deck = SubjectiveDeck(self.data_dir / "history.db")
         self.settings = AppSettings.load(self.data_dir / "settings.json")
+        i18n.set_language(self.settings.language)
         T.apply_theme(self.settings.theme_mode)
+        T.set_font_family(self.settings.font_family)
         T.set_font_scale(self.settings.font_scale)
+        T.ensure_bundled_fonts()
+        self.family = self._pick_font_family()
         self.font_scale = T.get_font_scale()
         self.banks: list = []
         self.invalid_banks: list = []
@@ -153,7 +170,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.current_page = "home"
 
         # Window -----------------------------------------------------------
-        self.title("LazyQuiz · 离线题库与刷题助手")
+        self.title(tr("LazyQuiz · 离线题库与刷题助手"))
         self.configure(bg=T.BG)
         apply_icon(self)
         screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
@@ -196,17 +213,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         return int(round(value * self.scale))
 
     def _pick_font_family(self) -> str:
-        try:
-            families = set(tkfont.families(self))
-        except Exception:
-            families = set()
-        for candidate in ("Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC"):
-            if candidate in families:
-                return candidate
-        try:
-            return str(tkfont.nametofont("TkDefaultFont").actual("family"))
-        except Exception:
-            return "TkDefaultFont"
+        return T.pick_font_family(self)
 
     def _font(self, size: int = 10, *styles: str) -> tuple:
         return (self.family, T.scaled_size(size), *styles)
@@ -413,7 +420,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         title_box = tk.Frame(inner, bg=T.SURFACE)
         title_box.pack(side="left")
         self.page_title_label = tk.Label(
-            title_box, text="开始练习", bg=T.SURFACE, fg=T.TEXT, font=self._font(15, "bold")
+            title_box, text=tr('开始练习'), bg=T.SURFACE, fg=T.TEXT, font=self._font(15, "bold")
         )
         self.page_title_label.pack(anchor="w")
         self.page_subtitle_label = tk.Label(
@@ -423,17 +430,25 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         self.header_actions = tk.Frame(inner, bg=T.SURFACE)
         self.ai_button = self._button(
-            self.header_actions, "AI 识别文档…", self._on_ai_import, kind="ghost"
+            self.header_actions, tr("AI 识别文档…"), self._on_ai_import, kind="ghost"
         )
         self.ai_button.pack(side="right")
         self.save_button = self._button(
-            self.header_actions, "保存为 JSON…", self._on_save, kind="primary", state="disabled"
+            self.header_actions, tr("保存为 JSON…"), self._on_save, kind="primary", state="disabled"
         )
         self.save_button.pack(side="right", padx=(0, self._px(8)))
         self.open_button = self._button(
-            self.header_actions, "打开文档…", self._open_dialog, kind="secondary"
+            self.header_actions, tr("打开文档…"), self._open_dialog, kind="secondary"
         )
         self.open_button.pack(side="right", padx=(0, self._px(8)))
+        self.close_doc_button = self._button(
+            self.header_actions,
+            tr("关闭文档"),
+            self._on_close_document,
+            kind="ghost",
+            state="disabled",
+        )
+        self.close_doc_button.pack(side="right", padx=(0, self._px(4)))
         self.header_actions.pack(side="right")
         tk.Frame(content, bg=T.BORDER, height=1).grid(row=0, column=0, sticky="sew")
 
@@ -480,7 +495,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         )
         self.progress_label.pack(side="left")
         self.cancel_scan_button = self._button(
-            inner, "取消", self._cancel_scan, kind="secondary", size=9
+            inner, tr('取消'), self._cancel_scan, kind="secondary", size=9
         )
         self.cancel_scan_button.pack(side="right")
         self.progress_bar = ttk.Progressbar(
@@ -495,12 +510,12 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         inner = tk.Frame(bar, bg=T.SURFACE)
         inner.pack(fill="x", padx=self._px(20), pady=self._px(6))
         self.status_label = tk.Label(
-            inner, text="就绪", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w"
+            inner, text=tr('就绪'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w"
         )
         self.status_label.pack(side="left")
         self.status_right = tk.Label(
             inner,
-            text="修改实时生效 · 导出前请处理全部提示",
+            text=tr('修改实时生效 · 导出前请处理全部提示'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -543,9 +558,9 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         top = tk.Frame(inner, bg=T.SURFACE)
         top.pack(fill="x")
-        tk.Label(top, text="当前文档", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(anchor="w")
+        tk.Label(top, text=tr('当前文档'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(anchor="w")
         self.file_label = tk.Label(
-            top, text="尚未打开文档", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold"), anchor="w"
+            top, text=tr('尚未打开文档'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold"), anchor="w"
         )
         self.file_label.pack(anchor="w", pady=(self._px(1), 0))
         self.doc_badge = tk.Label(
@@ -555,24 +570,42 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         name_row = tk.Frame(inner, bg=T.SURFACE)
         name_row.pack(fill="x", pady=(self._px(10), self._px(4)))
         tk.Label(
-            name_row, text="题库名称", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), width=7, anchor="w"
+            name_row, text=tr('题库名称'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9), width=10, anchor="w"
         ).pack(side="left")
         self.name_var = tk.StringVar(value="")
         self.name_var.trace_add("write", self._on_name_changed)
         self.name_entry = RoundedEntry(name_row, textvariable=self.name_var, font=self._font(10))
         self.name_entry.pack(side="left", fill="x", expand=True)
 
+        subject_row = tk.Frame(inner, bg=T.SURFACE)
+        subject_row.pack(fill="x", pady=(0, self._px(4)))
+        tk.Label(
+            subject_row, text=tr("科目"), bg=T.SURFACE, fg=T.MUTED, font=self._font(9), width=7, anchor="w"
+        ).pack(side="left")
+        self.subject_var = tk.StringVar(value=subject_display(""))
+        self.subject_var.trace_add("write", self._on_subject_changed)
+        self.subject_combo = RoundedCombobox(
+            subject_row,
+            textvariable=self.subject_var,
+            values=subject_choices(""),
+            state="normal",
+            width=16,
+            font=self._font(10),
+            takefocus=0,
+        )
+        self.subject_combo.pack(side="left", fill="x", expand=True)
+
         stats_row = tk.Frame(inner, bg=T.SURFACE)
         stats_row.pack(fill="x", pady=(self._px(8), 0))
         self.stat_labels: dict[str, tk.Label] = {}
         for col, (key, caption) in enumerate(
             (
-                ("total", "总题数"),
-                ("single", "单选"),
-                ("multiple", "多选"),
-                ("judge", "判断"),
-                ("reference", "对照卡"),
-                ("flagged", "待处理"),
+                ("total", tr('总题数')),
+                ("single", tr('单选')),
+                ("multiple", tr('多选')),
+                ("judge", tr('判断')),
+                ("reference", tr('对照卡')),
+                ("flagged", tr('待处理')),
             )
         ):
             cell = tk.Frame(stats_row, bg=T.SURFACE)
@@ -591,12 +624,12 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         head = tk.Frame(card, bg=T.SURFACE)
         head.grid(row=0, column=0, sticky="ew", padx=self._px(14), pady=(self._px(10), self._px(2)))
-        tk.Label(head, text="待处理提示", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(side="left")
+        tk.Label(head, text=tr('待处理提示'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(side="left")
         self.issue_count_label = tk.Label(head, text="", bg=T.SURFACE, fg=T.MUTED, font=self._font(9))
         self.issue_count_label.pack(side="left", padx=(self._px(8), 0))
         tk.Label(
             card,
-            text="点击一条提示，直接跳到对应题目去修改。",
+            text=tr('点击一条提示，直接跳到对应题目去修改。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(8),
@@ -610,9 +643,9 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.issue_tree = ttk.Treeview(
             tree_frame, columns=("where", "message"), show="headings", selectmode="browse", height=5
         )
-        self.issue_tree.heading("where", text="位置", anchor="center")
-        self.issue_tree.heading("message", text="说明", anchor="w")
-        self.issue_tree.column("where", width=self._px(64), minwidth=self._px(56), anchor="center", stretch=False)
+        self.issue_tree.heading("where", text=tr('位置'), anchor="center")
+        self.issue_tree.heading("message", text=tr('说明'), anchor="w")
+        self.issue_tree.column("where", width=self._px(84), minwidth=self._px(72), anchor="center", stretch=False)
         self.issue_tree.column("message", width=self._px(250), minwidth=self._px(140), anchor="w")
         self.issue_tree.tag_configure("doc", foreground=T.MUTED)
         self.issue_tree.tag_configure("question", foreground=T.WARNING)
@@ -624,7 +657,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         self.issue_empty_label = tk.Label(
             tree_frame,
-            text="✓  没有待处理提示，可以直接保存",
+            text=tr('✓  没有待处理提示，可以直接保存'),
             bg=T.SURFACE,
             fg=T.SUCCESS,
             font=self._font(10),
@@ -638,35 +671,35 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         head = tk.Frame(card, bg=T.SURFACE)
         head.grid(row=0, column=0, sticky="ew", padx=self._px(14), pady=(self._px(10), self._px(4)))
-        tk.Label(head, text="题目列表", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(side="left")
+        tk.Label(head, text=tr('题目列表'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(side="left")
         self.qlist_count_label = tk.Label(head, text="", bg=T.SURFACE, fg=T.MUTED, font=self._font(9))
         self.qlist_count_label.pack(side="left", padx=(self._px(8), 0))
 
         filters = tk.Frame(card, bg=T.SURFACE)
         filters.grid(row=1, column=0, sticky="ew", padx=self._px(14), pady=(0, self._px(6)))
         filters.grid_columnconfigure(1, weight=1)
-        tk.Label(filters, text="搜索", bg=T.SURFACE, fg=T.MUTED, font=self._font(8)).grid(
+        tk.Label(filters, text=tr('搜索'), bg=T.SURFACE, fg=T.MUTED, font=self._font(8)).grid(
             row=0, column=0, sticky="w", padx=(0, self._px(4))
         )
         self.search_var = tk.StringVar(value="")
         self.search_var.trace_add("write", self._on_filter_changed)
         self.search_entry = RoundedEntry(filters, textvariable=self.search_var, font=self._font(9))
         self.search_entry.grid(row=0, column=1, sticky="ew")
-        self.type_filter_var = tk.StringVar(value="全部题型")
+        self.type_filter_var = tk.StringVar(value=tr('全部题型'))
         self.type_filter_var.trace_add("write", self._on_filter_changed)
         self.type_combo = RoundedCombobox(
             filters,
             textvariable=self.type_filter_var,
-            values=list(TYPE_FILTERS.keys()),
+            values=_type_filter_labels(),
             state="readonly",
-            width=7,
+            width=11,
             font=self._font(9),
         )
         self.type_combo.grid(row=0, column=2, sticky="w", padx=(self._px(6), 0))
         self.only_flagged_var = tk.BooleanVar(value=False)
         self.only_flagged_check = tk.Checkbutton(
             filters,
-            text="只看待处理",
+            text=tr('只看待处理'),
             variable=self.only_flagged_var,
             command=self._on_filter_toggle,
             bg=T.SURFACE,
@@ -687,11 +720,11 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.question_tree = ttk.Treeview(
             tree_frame, columns=("no", "type", "stem"), show="headings", selectmode="browse"
         )
-        self.question_tree.heading("no", text="序号", anchor="center")
-        self.question_tree.heading("type", text="题型", anchor="center")
-        self.question_tree.heading("stem", text="题干", anchor="w")
+        self.question_tree.heading("no", text=tr('序号'), anchor="center")
+        self.question_tree.heading("type", text=tr('题型'), anchor="center")
+        self.question_tree.heading("stem", text=tr('题干'), anchor="w")
         self.question_tree.column("no", width=self._px(66), minwidth=self._px(56), anchor="center", stretch=False)
-        self.question_tree.column("type", width=self._px(52), minwidth=self._px(46), anchor="center", stretch=False)
+        self.question_tree.column("type", width=self._px(78), minwidth=self._px(64), anchor="center", stretch=False)
         self.question_tree.column("stem", width=self._px(220), minwidth=self._px(120), anchor="w")
         self.question_tree.tag_configure("flagged", foreground=T.WARNING)
         self.question_tree.tag_configure("normal", foreground=T.TEXT)
@@ -711,14 +744,14 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         tk.Label(
             center,
-            text="把题库文档变成可练习的 JSON",
+            text=tr('把题库文档变成可练习的 JSON'),
             bg=T.SURFACE,
             fg=T.TEXT,
             font=self._font(18, "bold"),
         ).pack()
         tk.Label(
             center,
-            text="支持 .docx / .doc / .pdf（文字层） · 全程离线 · 不上传任何内容",
+            text=tr('支持 .docx / .doc / .pdf（文字层） · 全程离线 · 不上传任何内容'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(10),
@@ -726,16 +759,16 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         buttons = tk.Frame(center, bg=T.SURFACE)
         buttons.pack()
-        self._button(buttons, "选择文档…", self._open_dialog, kind="primary").pack(side="left")
+        self._button(buttons, tr('选择文档…'), self._open_dialog, kind="primary").pack(side="left")
         example = _example_path()
         if example is not None:
             self._button(
-                buttons, "打开示例题库", lambda: self.open_path(example), kind="secondary"
+                buttons, tr('打开示例题库'), lambda: self.open_path(example), kind="secondary"
             ).pack(side="left", padx=(self._px(8), 0))
 
         steps = tk.Label(
             center,
-            text="1. 打开文档    2. 核对提示并修正    3. 保存为 JSON",
+            text=tr('1. 打开文档    2. 核对提示并修正    3. 保存为 JSON'),
             bg=T.SURFACE,
             fg=T.PRIMARY_DARK,
             font=self._font(10),
@@ -743,7 +776,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         steps.pack(pady=(self._px(26), self._px(6)))
         tk.Label(
             center,
-            text="支持客观题与主观题/对照卡片；缺少答案的客观题不会被自动猜测，主观题可作为无答案卡片保留。",
+            text=tr('支持客观题与主观题/对照卡片；缺少答案的客观题不会被自动猜测，主观题可作为无答案卡片保留。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -764,16 +797,16 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         # Row 0: position + status + navigation -------------------------
         self.position_label = tk.Label(
-            frame, text="第 – / – 题", bg=T.SURFACE, fg=T.TEXT, font=self._font(13, "bold")
+            frame, text=tr('第 – / – 题'), bg=T.SURFACE, fg=T.TEXT, font=self._font(13, "bold")
         )
         self.position_label.grid(row=0, column=0, columnspan=3, sticky="w")
         self.qstatus_badge = tk.Label(
             frame, text="", bg=T.SUCCESS_SOFT, fg=T.SUCCESS, font=self._font(9, "bold"), padx=self._px(8), pady=self._px(3)
         )
         self.qstatus_badge.grid(row=0, column=3, sticky="w", padx=(self._px(10), 0))
-        self.next_btn = self._button(frame, "下一题 →", lambda: self._go_relative(1), kind="secondary", size=9)
+        self.next_btn = self._button(frame, tr('下一题 →'), lambda: self._go_relative(1), kind="secondary", size=9)
         self.next_btn.grid(row=0, column=9, sticky="e")
-        self.prev_btn = self._button(frame, "← 上一题", lambda: self._go_relative(-1), kind="secondary", size=9)
+        self.prev_btn = self._button(frame, tr('← 上一题'), lambda: self._go_relative(-1), kind="secondary", size=9)
         self.prev_btn.grid(row=0, column=8, sticky="e", padx=(0, self._px(6)))
 
         # Row 1: current-question issues hint ---------------------------
@@ -792,13 +825,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         # Row 2: type + chapter ----------------------------------------
         meta = tk.Frame(frame, bg=T.SURFACE)
         meta.grid(row=2, column=0, columnspan=10, sticky="ew", pady=(self._px(10), self._px(4)))
-        tk.Label(meta, text="题型", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
+        tk.Label(meta, text=tr('题型'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
         self.qtype_var = tk.StringVar(value="single")
         self.type_radios: dict[str, tk.Radiobutton] = {}
         for key in TYPE_KEYS:
             radio = tk.Radiobutton(
                 meta,
-                text=RADIO_TYPE_LABELS.get(key, TYPE_LABELS.get(key, key)),
+                text=tr(RADIO_TYPE_LABELS.get(key, TYPE_LABELS.get(key, key))),
                 value=key,
                 variable=self.qtype_var,
                 command=self._on_type_changed,
@@ -808,12 +841,12 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 selectcolor=T.SURFACE,
                 highlightthickness=0,
                 bd=0,
-                font=self._font(10),
+                font=self._font(9),
                 cursor="hand2",
             )
-            radio.pack(side="left", padx=(self._px(4), 0))
+            radio.pack(side="left", padx=(self._px(3), 0))
             self.type_radios[key] = radio
-        tk.Label(meta, text="章节", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
+        tk.Label(meta, text=tr('章节'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             side="left", padx=(self._px(10), self._px(4))
         )
         self.chapter_var = tk.StringVar(value="")
@@ -824,7 +857,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         # Row 3-4: shared material (objective questions only) ------------
         self.material_label = tk.Label(
             frame,
-            text="材料（可选，同组题共用 / 阅读段落）",
+            text=tr('材料（可选，同组题共用 / 阅读段落）'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -862,7 +895,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.material_text.bind("<<Modified>>", self._on_material_modified)
 
         # Row 5-6: stem -------------------------------------------------
-        tk.Label(frame, text="题干", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w").grid(
+        tk.Label(frame, text=tr('题干'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w").grid(
             row=5, column=0, columnspan=10, sticky="w", pady=(self._px(8), self._px(3))
         )
         stem_box = tk.Frame(frame, bg=T.SURFACE)
@@ -895,7 +928,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         opt_head = tk.Frame(frame, bg=T.SURFACE)
         opt_head.grid(row=7, column=0, columnspan=10, sticky="ew", pady=(self._px(10), self._px(4)))
         self.options_title_label = tk.Label(
-            opt_head, text="选项与答案", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
+            opt_head, text=tr('选项与答案'), bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
         )
         self.options_title_label.pack(side="left")
         self.options_hint = tk.Label(
@@ -903,7 +936,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         )
         self.options_hint.pack(side="left", padx=(self._px(10), 0))
         self.add_option_btn = self._button(
-            opt_head, "+ 添加选项", self._on_add_option, kind="ghost", size=9
+            opt_head, tr('+ 添加选项'), self._on_add_option, kind="ghost", size=9
         )
         self.add_option_btn.pack(side="right")
 
@@ -914,7 +947,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.options_frame = options_box
 
         # Row 9-10: analysis --------------------------------------------
-        tk.Label(frame, text="解析（可选）", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w").grid(
+        tk.Label(frame, text=tr('解析（可选）'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w").grid(
             row=9, column=0, columnspan=10, sticky="sw", pady=(self._px(12), self._px(3))
         )
         analysis_box = tk.Frame(frame, bg=T.SURFACE)
@@ -944,13 +977,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         bottom.grid(row=11, column=0, columnspan=10, sticky="ew", pady=(self._px(10), 0))
         tk.Label(
             bottom,
-            text="修改会立即写入当前草稿；完成后点击右上角“保存为 JSON…”。",
+            text=tr('修改会立即写入当前草稿；完成后点击右上角“保存为 JSON…”。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
         ).pack(side="left")
         self.ack_button = self._button(
-            bottom, "已核对，忽略此项提示", self._on_acknowledge, kind="ghost", size=9
+            bottom, tr('已核对，忽略此项提示'), self._on_acknowledge, kind="ghost", size=9
         )
 
     # -- shortcuts ---------------------------------------------------------
@@ -964,25 +997,28 @@ class LazyApp(StudyPagesMixin, tk.Tk):
     # -- toolbar / state helpers ------------------------------------------
 
     def _update_toolbar_state(self) -> None:
+        has_session = self.session is not None
         if self._scanning:
             self.open_button.configure(state="disabled")
             self.save_button.configure(state="disabled")
             self.ai_button.configure(state="disabled")
+            self.close_doc_button.configure(state="disabled")
         else:
             self.open_button.configure(state="normal")
             self.ai_button.configure(state="normal")
-            self.save_button.configure(state="normal" if self.session is not None else "disabled")
+            self.save_button.configure(state="normal" if has_session else "disabled")
+            self.close_doc_button.configure(state="normal" if has_session else "disabled")
 
     def _set_status(self, text: str) -> None:
         self.status_label.configure(text=text)
 
     def _default_status(self) -> str:
         if self.session is None:
-            return "就绪 · 打开一份题库文档开始审校"
+            return tr('就绪 · 打开一份题库文档开始审校')
         stats = self.session.stats()
-        base = f"已载入 {self.session.source_name} · 共 {stats['total']} 题 · 待处理 {stats['issues']} 条"
+        base = tr('已载入 {0} · 共 {1} 题 · 待处理 {2} 条', self.session.source_name, stats['total'], stats['issues'])
         if self.session.dirty:
-            base += " · ● 有尚未保存的修改"
+            base += tr(' · ● 有尚未保存的修改')
         return base
 
     def _show_empty_state(self) -> None:
@@ -1034,7 +1070,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         if (
             self.only_flagged_var.get()
             or self.search_var.get().strip()
-            or TYPE_FILTERS.get(self.type_filter_var.get()) is not None
+            or _type_filter_value(self.type_filter_var.get()) is not None
         ):
             # Keep filtered views accurate while editing.
             self._populate_question_tree()
@@ -1057,7 +1093,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
     def _update_summary(self) -> None:
         session = self.session
         if session is None:
-            self.file_label.configure(text="尚未打开文档")
+            self.file_label.configure(text=tr('尚未打开文档'))
             self.doc_badge.pack_forget()
             for label in self.stat_labels.values():
                 label.configure(text="–")
@@ -1065,11 +1101,11 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             return
         stats = session.stats()
         self.file_label.configure(text=_short(session.source_name, 34))
-        complete_text = "✓ 全部无误"
+        complete_text = tr('✓ 全部无误')
         if stats["issues"] == 0 and stats.get("no_answer_cards"):
-            complete_text = f"✓ 可保存 · 无答案卡片 {stats['no_answer_cards']} 张"
+            complete_text = tr('✓ 可保存 · 无答案卡片 {0} 张', stats['no_answer_cards'])
         self.doc_badge.configure(
-            text=complete_text if stats["issues"] == 0 else f"待处理 {stats['issues']} 条",
+            text=complete_text if stats["issues"] == 0 else tr('待处理 {0} 条', stats['issues']),
             bg=T.SUCCESS_SOFT if stats["issues"] == 0 else T.WARNING_SOFT,
             fg=T.SUCCESS if stats["issues"] == 0 else T.WARNING,
         )
@@ -1083,7 +1119,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             text=str(stats["flagged_questions"]),
             fg=T.WARNING if stats["flagged_questions"] else T.SUCCESS,
         )
-        self.issue_count_label.configure(text=f"{stats['issues']} 条" if stats["issues"] else "0 条")
+        self.issue_count_label.configure(text=tr('{0} 条', stats['issues']) if stats["issues"] else tr('0 条'))
 
     def _populate_issue_tree(self) -> None:
         tree = self.issue_tree
@@ -1096,7 +1132,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             issues = self.session.issues()
             for index, issue in enumerate(issues):
                 iid = str(index)
-                where = f"第 {issue.question_no} 题" if issue.question_no else "文档"
+                where = tr('第 {0} 题', issue.question_no) if issue.question_no else tr('文档')
                 tree.insert(
                     "",
                     "end",
@@ -1125,7 +1161,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             return
 
         search = self.search_var.get().strip().lower()
-        type_filter = TYPE_FILTERS.get(self.type_filter_var.get())
+        type_filter = _type_filter_value(self.type_filter_var.get())
         only_flagged = self.only_flagged_var.get()
 
         self._suppress_select = True
@@ -1153,13 +1189,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                         continue
                 values = (
                     f"{index + 1}{' ⚠' if flagged else ''}",
-                    TYPE_LABELS.get(question.type, question.type),
+                    tr(TYPE_LABELS.get(question.type, question.type)),
                     _short(question.stem, 46),
                 )
                 tree.insert("", "end", iid=str(index), values=values, tags=("flagged" if flagged else "normal",))
                 shown += 1
             total = len(session.questions)
-            self.qlist_count_label.configure(text=f"{shown} / {total} 题" if shown != total else f"{total} 题")
+            self.qlist_count_label.configure(text=tr('{0} / {1} 题', shown, total) if shown != total else tr('{0} 题', total))
             iid = str(self.current_index)
             if self.current_index >= 0 and iid in tree.get_children():
                 tree.selection_set(iid)
@@ -1182,7 +1218,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             iid,
             values=(
                 f"{self.current_index + 1}{' ⚠' if flagged else ''}",
-                TYPE_LABELS.get(question.type, question.type),
+                tr(TYPE_LABELS.get(question.type, question.type)),
                 _short(question.stem, 46),
             ),
             tags=("flagged" if flagged else "normal",),
@@ -1204,7 +1240,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self._loading_filters = True
         try:
             self.search_var.set("")
-            self.type_filter_var.set("全部题型")
+            self.type_filter_var.set(tr('全部题型'))
             self.only_flagged_var.set(False)
         finally:
             self._loading_filters = False
@@ -1220,15 +1256,15 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             initial = str(Path(self.session.source_path).parent)
         else:
             initial = str(Path.home() / "Desktop")
-        path = filedialog.askopenfilename(
-            parent=self,
-            title="选择题库文档",
+        path = dialogs.ask_open_file(
+            self,
+            tr("选择题库文档"),
             initialdir=initial,
             filetypes=[
-                ("支持的文档", "*.docx *.doc *.pdf"),
-                ("Word 文档", "*.docx *.doc"),
-                ("PDF 文档", "*.pdf"),
-                ("所有文件", "*.*"),
+                (tr("支持的文档"), "*.docx *.doc *.pdf"),
+                (tr("Word 文档"), "*.docx *.doc"),
+                (tr("PDF 文档"), "*.pdf"),
+                (tr("所有文件"), "*.*"),
             ],
         )
         if path:
@@ -1237,8 +1273,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
     def _confirm_discard(self) -> bool:
         if self.session is not None and self.session.dirty:
             return dialogs.ask_yes_no(
-                "尚未保存",
-                "当前题库还有尚未保存为 JSON 的修改。\n继续操作将丢弃这些未导出的修改，确定继续吗？",
+                tr('尚未保存'),
+                tr('当前题库还有尚未保存为 JSON 的修改。\n继续操作将丢弃这些未导出的修改，确定继续吗？'),
                 parent=self
             )
         return True
@@ -1258,11 +1294,11 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         scan_queue: queue.Queue = queue.Queue()
         self._scan_queue = scan_queue
 
-        self.progress_label.configure(text=f"正在读取并解析：{source.name} …")
+        self.progress_label.configure(text=tr('正在读取并解析：{0} …', source.name))
         self.progress_frame.grid(row=1, column=0, sticky="ew")
         self.progress_bar.start(12)
         self._update_toolbar_state()
-        self._set_status(f"正在处理 {source.name} …")
+        self._set_status(tr('正在处理 {0} …', source.name))
         self.update_idletasks()
 
         def worker() -> None:
@@ -1306,23 +1342,21 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.progress_bar.stop()
         self.progress_frame.grid_remove()
         self._update_toolbar_state()
-        self._set_status("已取消读取")
+        self._set_status(tr('已取消读取'))
         self._set_status(self._default_status())
 
     def _finish_scan_error(self, message: str) -> None:
         self._update_toolbar_state()
         self._set_status(self._default_status())
-        dialogs.show_error("无法读取文档", message, parent=self)
+        dialogs.show_error(tr('无法读取文档'), message, parent=self)
 
     def _finish_scan_success(self, result: ExtractionResult) -> None:
         if not result.questions:
             lines = [f"· {issue.message}" for issue in result.issues[:5]]
-            detail = "\n".join(lines) if lines else "文档中没有找到符合格式的题目。"
+            detail = "\n".join(lines) if lines else tr('文档中没有找到符合格式的题目。')
             dialogs.show_warning(
-                "没有识别到题目",
-                "没有从这份文档中识别到任何题目。\n\n"
-                f"{detail}\n\n"
-                "请检查文档是否为支持的 .docx / .doc / PDF（文字层），或把这份文档反馈给开发者。",
+                tr('没有识别到题目'),
+                tr('没有从这份文档中识别到任何题目。\n\n{0}\n\n请检查文档是否为支持的 .docx / .doc / PDF（文字层），或把这份文档反馈给开发者。', detail),
                 parent=self,
             )
             self._set_status(self._default_status())
@@ -1335,6 +1369,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self._loading = True
         try:
             self.name_var.set(self.session.name)
+            self.subject_var.set(subject_display(self.session.bank.subject))
+            self.subject_combo.configure(values=subject_choices(self.session.bank.subject))
         finally:
             self._loading = False
         self._populate_question_tree()
@@ -1351,15 +1387,14 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         stats = self.session.stats()
         if result.stats.get("ai_mode"):
             self._set_status(
-                f"AI 识别完成：{self.session.source_name} · 共 {stats['total']} 题 · "
-                f"{stats['issues']} 条待处理提示，请逐题核对后再保存"
+                tr('AI 识别完成：{0} · 共 {1} 题 · {2} 条待处理提示，请逐题核对后再保存', self.session.source_name, stats['total'], stats['issues'])
             )
         elif stats["issues"]:
             self._set_status(
-                f"已载入 {self.session.source_name} · 发现 {stats['issues']} 条待处理提示，点击左侧提示可逐条处理"
+                tr('已载入 {0} · 发现 {1} 条待处理提示，点击左侧提示可逐条处理', self.session.source_name, stats['issues'])
             )
         else:
-            self._set_status(f"已载入 {self.session.source_name} · 没有待处理提示")
+            self._set_status(tr('已载入 {0} · 没有待处理提示', self.session.source_name))
 
     # -- selecting / loading a question ------------------------------------
 
@@ -1417,7 +1452,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         if issue.question_no and 1 <= issue.question_no <= len(self.session.questions):
             self._select_question(issue.question_no - 1, reset_filters=True)
         else:
-            self._set_status(f"文档提示：{issue.message}")
+            self._set_status(tr('文档提示：{0}', issue.message))
 
     def _load_question(self, index: int) -> None:
         session = self.session
@@ -1464,10 +1499,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             self._build_reference_editor(question)
             return
 
-        self.options_title_label.configure(text="选项与答案")
+        self.options_title_label.configure(text=tr('选项与答案'))
         if question.type == "judge":
             self.add_option_btn.pack_forget()
-            self.options_hint.configure(text="判断题：选择“对”或“错”")
+            self.options_hint.configure(text=tr('判断题：选择“对”或“错”'))
             self.judge_var = tk.StringVar(
                 value=question.answer[0]
                 if len(question.answer) == 1 and question.answer[0] in ("A", "B")
@@ -1475,7 +1510,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             )
             row = tk.Frame(self.options_frame, bg=T.SURFACE)
             row.pack(anchor="w", fill="x")
-            for key, label in (("A", "A. 对"), ("B", "B. 错")):
+            for key, label in (("A", tr('A. 对')), ("B", tr('B. 错'))):
                 tk.Radiobutton(
                     row,
                     text=label,
@@ -1493,7 +1528,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 ).pack(side="left", padx=(0, self._px(24)), pady=self._px(4))
             tk.Label(
                 row,
-                text="判断题的选项固定为“对 / 错”，无需手动编辑选项文字。",
+                text=tr('判断题的选项固定为“对 / 错”，无需手动编辑选项文字。'),
                 bg=T.SURFACE,
                 fg=T.MUTED,
                 font=self._font(9),
@@ -1504,9 +1539,9 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             self.add_option_btn.pack(side="right")
         self.add_option_btn.configure(state="normal" if len(question.options) < 8 else "disabled")
         if question.type == "single":
-            self.options_hint.configure(text="单选题：勾选 1 个正确选项")
+            self.options_hint.configure(text=tr('单选题：勾选 1 个正确选项'))
         else:
-            self.options_hint.configure(text="多选题：勾选全部正确选项")
+            self.options_hint.configure(text=tr('多选题：勾选全部正确选项'))
 
         for index, option in enumerate(question.options):
             row = tk.Frame(self.options_frame, bg=T.SURFACE)
@@ -1526,7 +1561,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             self._answer_vars[option.key] = answer_var
             check = tk.Checkbutton(
                 row,
-                text="正确",
+                text=tr('正确'),
                 variable=answer_var,
                 command=lambda key=option.key: self._toggle_answer(key),
                 bg=T.SURFACE,
@@ -1548,7 +1583,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             entry.pack(side="left", fill="x", expand=True)
             delete_btn = self._button(
                 row,
-                "删除",
+                tr('删除'),
                 lambda idx=index: self._on_delete_option(idx),
                 kind="ghost",
                 size=8,
@@ -1561,8 +1596,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         """Editor for subjective / translation / cloze / reference cards."""
 
         self.add_option_btn.pack_forget()
-        self.options_title_label.configure(text="参考答案与要点")
-        self.options_hint.configure(text="参考答案可留空（无答案卡片）")
+        self.options_title_label.configure(text=tr('参考答案与要点'))
+        self.options_hint.configure(text=tr('参考答案可留空（无答案卡片）'))
 
         editor = ScrollArea(self.options_frame, bg=T.SURFACE)
         editor.pack(fill="both", expand=True)
@@ -1574,7 +1609,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         category_row = tk.Frame(inner, bg=T.SURFACE)
         category_row.grid(row=0, column=0, sticky="ew", pady=(0, self._px(6)))
         tk.Label(
-            category_row, text="分类标签", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), width=9, anchor="w"
+            category_row, text=tr('分类标签'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9), width=9, anchor="w"
         ).pack(side="left")
         self.category_var = tk.StringVar(value=question.category)
         self.category_var.trace_add("write", self._on_reference_category_changed)
@@ -1583,7 +1618,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         )
         tk.Label(
             category_row,
-            text="如：简答题 / 论述题 / 名词解释",
+            text=tr('如：简答题 / 论述题 / 名词解释'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(8),
@@ -1593,7 +1628,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         answer_head = tk.Frame(inner, bg=T.SURFACE)
         answer_head.grid(row=1, column=0, sticky="ew", pady=(self._px(4), self._px(3)))
         tk.Label(
-            answer_head, text="参考答案", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
+            answer_head, text=tr('参考答案'), bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
         ).pack(side="left")
         self.reference_hint_label = tk.Label(
             answer_head, text="", bg=T.SURFACE, fg=T.MUTED, font=self._font(8), anchor="w", justify="left"
@@ -1635,32 +1670,32 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             auto_head.grid(row=0, column=0, sticky="ew", pady=(0, self._px(4)))
             tk.Label(
                 auto_head,
-                text="逐空答案（自动批改）",
+                text=tr('逐空答案（自动批改）'),
                 bg=T.SURFACE,
                 fg=T.TEXT,
                 font=self._font(10, "bold"),
             ).pack(side="left")
             tk.Label(
                 auto_head,
-                text="每空多个等价答案用“|”分隔",
+                text=tr('每空多个等价答案用“|”分隔'),
                 bg=T.SURFACE,
                 fg=T.MUTED,
                 font=self._font(8),
             ).pack(side="left", padx=(self._px(8), 0))
             self._button(
                 auto_head,
-                "按题干/参考答案拆分",
+                tr('按题干/参考答案拆分'),
                 self._on_rebuild_cloze_blanks,
                 kind="secondary",
                 size=8,
             ).pack(side="right")
             self._button(
-                auto_head, "+ 添加空", self._on_add_cloze_blank, kind="ghost", size=8
+                auto_head, tr('+ 添加空'), self._on_add_cloze_blank, kind="ghost", size=8
             ).pack(side="right", padx=(0, self._px(4)))
             if not question.blanks:
                 tk.Label(
                     auto_frame,
-                    text="尚未配置逐空答案（将按对照卡片自评）。填写参考答案（多个空用“；”或换行分隔）后点击“按题干/参考答案拆分”。",
+                    text=tr('尚未配置逐空答案（将按对照卡片自评）。填写参考答案（多个空用“；”或换行分隔）后点击“按题干/参考答案拆分”。'),
                     bg=T.SURFACE,
                     fg=T.MUTED,
                     font=self._font(8),
@@ -1674,7 +1709,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 row.grid_columnconfigure(1, weight=1)
                 tk.Label(
                     row,
-                    text=f"第 {blank_index + 1} 空",
+                    text=tr('第 {0} 空', blank_index + 1),
                     bg=T.SURFACE,
                     fg=T.MUTED,
                     font=self._font(9),
@@ -1694,7 +1729,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 )
                 self._button(
                     row,
-                    "删除",
+                    tr('删除'),
                     lambda idx=blank_index: self._on_delete_cloze_blank(idx),
                     kind="ghost",
                     size=8,
@@ -1705,7 +1740,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             auto_frame.grid_columnconfigure(1, weight=1)
             tk.Label(
                 auto_frame,
-                text="数值答案（自动批改）",
+                text=tr('数值答案（自动批改）'),
                 bg=T.SURFACE,
                 fg=T.TEXT,
                 font=self._font(10, "bold"),
@@ -1722,9 +1757,9 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 "unit": self.numeric_unit_var,
             }
             fields = (
-                ("标准答案", self.numeric_answer_var, 1, 12),
-                ("允许误差", self.numeric_tolerance_var, 2, 8),
-                ("单位", self.numeric_unit_var, 3, 7),
+                (tr('标准答案'), self.numeric_answer_var, 1, 12),
+                (tr('允许误差'), self.numeric_tolerance_var, 2, 8),
+                (tr('单位'), self.numeric_unit_var, 3, 7),
             )
             for label_text, var, column, width in fields:
                 cell = tk.Frame(auto_frame, bg=T.SURFACE)
@@ -1738,7 +1773,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 )
             tk.Label(
                 auto_frame,
-                text="留空标准答案则按对照卡片自评；判分按绝对误差比较，支持小数、逗号千分位与 a/b 分数。",
+                text=tr('留空标准答案则按对照卡片自评；判分按绝对误差比较，支持小数、逗号千分位与 a/b 分数。'),
                 bg=T.SURFACE,
                 fg=T.MUTED,
                 font=self._font(8),
@@ -1753,24 +1788,24 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         points_head = tk.Frame(inner, bg=T.SURFACE)
         points_head.grid(row=points_row, column=0, sticky="ew", pady=(self._px(10), self._px(4)))
         tk.Label(
-            points_head, text="答案要点（可编辑）", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
+            points_head, text=tr('答案要点（可编辑）'), bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
         ).pack(side="left")
         tk.Label(
             points_head,
-            text="关键词用“；”分隔；同一关键词的同义写法用“|”分隔",
+            text=tr('关键词用“；”分隔；同一关键词的同义写法用“|”分隔'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(8),
         ).pack(side="left", padx=(self._px(8), 0))
         self._button(
             points_head,
-            "重新提取要点/关键词",
+            tr('重新提取要点/关键词'),
             self._on_rebuild_reference_points,
             kind="secondary",
             size=8,
         ).pack(side="right")
         self._button(
-            points_head, "+ 添加要点", self._on_add_reference_point, kind="ghost", size=8
+            points_head, tr('+ 添加要点'), self._on_add_reference_point, kind="ghost", size=8
         ).pack(side="right", padx=(0, self._px(4)))
 
         points_frame = tk.Frame(inner, bg=T.SURFACE)
@@ -1780,7 +1815,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         if not question.answer_points:
             tk.Label(
                 points_frame,
-                text="还没有要点。填写参考答案后点击“重新提取要点/关键词”，或手动添加要点。",
+                text=tr('还没有要点。填写参考答案后点击“重新提取要点/关键词”，或手动添加要点。'),
                 bg=T.SURFACE,
                 fg=T.MUTED,
                 font=self._font(9),
@@ -1799,7 +1834,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             point_head.grid(row=0, column=0, sticky="ew", padx=self._px(8), pady=(self._px(5), self._px(2)))
             tk.Label(
                 point_head,
-                text=f"要点 {point_index + 1}",
+                text=tr('要点 {0}', point_index + 1),
                 bg=T.PRIMARY_SOFT,
                 fg=T.PRIMARY_DARK,
                 font=self._font(8, "bold"),
@@ -1808,7 +1843,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             ).pack(side="left")
             self._button(
                 point_head,
-                "删除要点",
+                tr('删除要点'),
                 lambda idx=point_index: self._on_delete_reference_point(idx),
                 kind="ghost",
                 size=8,
@@ -1841,7 +1876,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             keyword_row.grid(row=2, column=0, sticky="ew", padx=self._px(8), pady=(self._px(3), self._px(6)))
             keyword_row.grid_columnconfigure(1, weight=1)
             tk.Label(
-                keyword_row, text="关键词", bg=T.SURFACE, fg=T.MUTED, font=self._font(8)
+                keyword_row, text=tr('关键词'), bg=T.SURFACE, fg=T.MUTED, font=self._font(8)
             ).grid(row=0, column=0, sticky="w", padx=(0, self._px(6)))
             keyword_var = tk.StringVar(value="；".join(point.get("keywords") or []))
             keyword_var.trace_add(
@@ -1867,12 +1902,12 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             return
         if str(text or "").strip():
             self.reference_hint_label.configure(
-                text="完整展示、不自动判分；要点仅作回忆提示",
+                text=tr('完整展示、不自动判分；要点仅作回忆提示'),
                 fg=T.MUTED,
             )
         else:
             self.reference_hint_label.configure(
-                text="当前为空：这是一张无答案卡片，不会阻止保存，可稍后补充",
+                text=tr('当前为空：这是一张无答案卡片，不会阻止保存，可稍后补充'),
                 fg=T.WARNING,
             )
 
@@ -1984,9 +2019,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         blanks = build_cloze_blanks(question.stem, question.reference_answer)
         if not blanks:
             dialogs.show_info(
-                "无法自动拆分",
-                "无法根据题干中的空数（____ / （ ） / 【 】）与参考答案自动拆分。\n"
-                "请确认题干含空标记，且参考答案的换行或“；”分隔项数与空数一致，或手动添加空。",
+                tr('无法自动拆分'),
+                tr('无法根据题干中的空数（____ / （ ） / 【 】）与参考答案自动拆分。\n请确认题干含空标记，且参考答案的换行或“；”分隔项数与空数一致，或手动添加空。'),
                 parent=self,
             )
             return
@@ -2033,12 +2067,12 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         if hasattr(self, "reference_text"):
             question.reference_answer = self.reference_text.get("1.0", "end-1c").replace("\r\n", "\n").rstrip()
         if not question.reference_answer.strip():
-            dialogs.show_info("提示", "参考答案为空，没有可提取的要点。", parent=self)
+            dialogs.show_info(tr('提示'), tr('参考答案为空，没有可提取的要点。'), parent=self)
             return
         if question.answer_points:
             if not dialogs.ask_yes_no(
-                "重新提取要点？",
-                "将根据当前参考答案重新拆分要点并提取关键词，覆盖现有要点和关键词。\n\n继续吗？",
+                tr('重新提取要点？'),
+                tr('将根据当前参考答案重新拆分要点并提取关键词，覆盖现有要点和关键词。\n\n继续吗？'),
                 parent=self,
             ):
                 return
@@ -2074,19 +2108,19 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             return
         total = len(session.questions)
         index = self.current_index
-        self.position_label.configure(text=f"第 {index + 1} / {total} 题")
+        self.position_label.configure(text=tr('第 {0} / {1} 题', index + 1, total))
         issues = session.issues_for(index)
         if issues:
             self.qstatus_badge.configure(
-                text=f"⚠ {len(issues)} 条提示", bg=T.WARNING_SOFT, fg=T.WARNING
+                text=tr('⚠ {0} 条提示', len(issues)), bg=T.WARNING_SOFT, fg=T.WARNING
             )
             shown = [f"· {issue.message}" for issue in issues[:3]]
             if len(issues) > 3:
-                shown.append(f"…… 另有 {len(issues) - 3} 条")
+                shown.append(tr('…… 另有 {0} 条', len(issues) - 3))
             self.qissue_label.configure(text="\n".join(shown))
             self.qissue_label.grid()
         else:
-            self.qstatus_badge.configure(text="✓ 本题无误", bg=T.SUCCESS_SOFT, fg=T.SUCCESS)
+            self.qstatus_badge.configure(text=tr('✓ 本题无误'), bg=T.SUCCESS_SOFT, fg=T.SUCCESS)
             self.qissue_label.configure(text="")
             self.qissue_label.grid_remove()
         self.prev_btn.configure(state="normal" if index > 0 else "disabled")
@@ -2094,7 +2128,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         show_ack = session.has_advisory(index) and not session.has_content_issues(index)
         if show_ack:
             self.ack_button.configure(
-                text="已核对，忽略此项提示" if not session.is_acknowledged(index) else "已核对",
+                text=tr('已核对，忽略此项提示') if not session.is_acknowledged(index) else tr('已核对'),
                 state="normal" if not session.is_acknowledged(index) else "disabled",
             )
             self.ack_button.pack(side="right")
@@ -2118,6 +2152,14 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             return
         self.session.set_name(self.name_var.get())
         self._set_status(self._default_status())
+
+    def _on_subject_changed(self, *_args) -> None:
+        if self._loading or self.session is None:
+            return
+        canonical = subject_from_display(self.subject_var.get())
+        if canonical != self.session.bank.subject:
+            self.session.set_subject(canonical)
+            self._set_status(self._default_status())
 
     def _on_chapter_changed(self, *_args) -> None:
         if self._loading or self.session is None or self.current_index < 0:
@@ -2278,10 +2320,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         if errors:
             lines = [f"· {issue.message}" for issue in errors[:8]]
             if len(errors) > 8:
-                lines.append(f"…… 另有 {len(errors) - 8} 条")
+                lines.append(tr('…… 另有 {0} 条', len(errors) - 8))
             dialogs.show_error(
-                "还不能保存",
-                "下面这些结构问题需要先修正：\n\n" + "\n".join(lines),
+                tr('还不能保存'),
+                tr('下面这些结构问题需要先修正：\n\n') + "\n".join(lines),
                 parent=self,
             )
             first_no = next((issue.question_no for issue in errors if issue.question_no), None)
@@ -2298,29 +2340,28 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 for question in session.questions
                 if question.type in OBJECTIVE_TYPES and not question.answer
             )
-            detail = f"还有 {len(issues)} 条待处理提示"
+            detail = tr('还有 {0} 条待处理提示', len(issues))
             if missing:
-                detail += f"，其中 {missing} 道客观题还没有答案"
+                detail += tr('，其中 {0} 道客观题还没有答案', missing)
             if not dialogs.ask_yes_no(
-                "保存为草稿？",
-                f"{detail}。\n\n现在保存的是草稿（不会加入题库列表），之后还可以继续修改；"
-                "也可以先返回把提示处理完。\n\n仍要保存吗？",
+                tr('保存为草稿？'),
+                tr('{0}。\n\n现在保存的是草稿（不会加入题库列表），之后还可以继续修改；也可以先返回把提示处理完。\n\n仍要保存吗？', detail),
                 parent=self
             ):
                 return
 
         if complete:
-            stem = safe_filename(session.name or Path(session.source_name).stem or "未命名题库")
+            stem = safe_filename(session.name or Path(session.source_name).stem or tr("未命名题库"))
             default_path = self.library.banks_dir / f"{stem}.json"
         else:
             default_path = session.default_output_path()
-        target = filedialog.asksaveasfilename(
-            parent=self,
-            title="保存题库 JSON",
+        target = dialogs.ask_save_file(
+            self,
+            tr("保存题库 JSON"),
             initialdir=str(default_path.parent),
             initialfile=default_path.name,
             defaultextension=".json",
-            filetypes=[("JSON 文件", "*.json"), ("所有文件", "*.*")],
+            filetypes=[(tr("JSON 文件"), "*.json"), (tr("所有文件"), "*.*")],
         )
         if not target:
             return
@@ -2332,50 +2373,105 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             parent_is_banks = target_path.parent == self.library.banks_dir
         if parent_is_banks and not complete:
             dialogs.show_error(
-                "还不能加入题库",
-                "当前还有待处理提示，不能直接保存到题库文件夹。\n"
-                "请先处理完全部提示，或选择其他位置保存为草稿。",
+                tr('还不能加入题库'),
+                tr('当前还有待处理提示，不能直接保存到题库文件夹。\n请先处理完全部提示，或选择其他位置保存为草稿。'),
                 parent=self,
             )
             return
         try:
             saved = session.save(target_path)
         except SaveValidationError as exc:
-            dialogs.show_error("保存失败", str(exc), parent=self)
+            dialogs.show_error(tr('保存失败'), str(exc), parent=self)
             return
         except OSError as exc:
-            dialogs.show_error("保存失败", f"无法写入文件：\n{exc}", parent=self)
+            dialogs.show_error(tr('保存失败'), tr('无法写入文件：\n{0}', exc), parent=self)
             return
         self._refresh_all()
         note = ""
         if complete:
             try:
                 if saved.resolve().parent == banks_dir:
-                    note = "\n\n已加入本地题库列表，可以直接开始练习。"
+                    note = tr('\n\n已加入本地题库列表，可以直接开始练习。')
                     self.home_selected_bank_file = saved.resolve().name
                 else:
                     imported = self.library.import_json(saved)
-                    note = f"\n\n已复制到本地题库列表：{imported.name}"
+                    note = tr('\n\n已复制到本地题库列表：{0}', imported.name)
                     self.home_selected_bank_file = imported.name
             except Exception as exc:
-                note = f"\n\n（未能加入题库列表：{exc}）"
+                note = tr('\n\n（未能加入题库列表：{0}）', exc)
             self._reload_library()
         else:
-            note = "\n\n当前仍是草稿，尚未加入题库；处理完全部提示并再次保存后即可加入。"
-        self._set_status(f"已保存：{saved}")
+            note = tr('\n\n当前仍是草稿，尚未加入题库；处理完全部提示并再次保存后即可加入。')
+        self._set_status(tr('已保存：{0}', saved))
         counts = session.stats()
-        breakdown = f"共 {counts['total']} 题"
+        breakdown = tr('共 {0} 题', counts['total'])
         if counts.get("reference_total"):
             breakdown += (
-                f"（客观题 {counts['objective_total']} 道 / 对照卡片 {counts['reference_total']} 张"
-                + (f"，其中无答案卡片 {counts['no_answer_cards']} 张" if counts.get("no_answer_cards") else "")
-                + "）"
+                tr('（客观题 {0} 道 / 对照卡片 {1} 张', counts['objective_total'], counts['reference_total'])
+                + (tr('，其中无答案卡片 {0} 张', counts['no_answer_cards']) if counts.get("no_answer_cards") else "")
+                + tr("）")
             )
         dialogs.show_info(
-            "保存成功",
-            f"已保存到：\n{saved}\n\n{breakdown}。{note}",
+            tr('保存成功'),
+            tr('已保存到：\n{0}\n\n{1}。{2}', saved, breakdown, note),
             parent=self,
         )
+        # After saving, close the loaded document and go back to the import
+        # selection screen (the user explicitly asked not to stay stuck in the
+        # loaded review view after saving).
+        if self.session is session:
+            self._close_review_session()
+            self._set_status(
+                tr("已保存并返回选择界面：{path}", path=str(saved))
+            )
+
+    def _close_review_session(self) -> None:
+        """Forget the current review document and show the selection screen."""
+
+        self._cancel_refresh_job()
+        self.session = None
+        self.current_index = -1
+        self._loading = True
+        try:
+            self.name_var.set("")
+            self.subject_var.set(subject_display(""))
+            self.subject_combo.configure(values=subject_choices(""))
+        finally:
+            self._loading = False
+        self._reset_filters()
+        self._suppress_select = True
+        try:
+            self.question_tree.delete(*self.question_tree.get_children())
+            self.issue_tree.delete(*self.issue_tree.get_children())
+        finally:
+            self._suppress_select = False
+        self.qlist_count_label.configure(text="")
+        self.issue_count_label.configure(text="")
+        self.issue_empty_label.place_forget()
+        self.file_label.configure(text=tr("尚未打开文档"))
+        self.doc_badge.pack_forget()
+        for label in self.stat_labels.values():
+            label.configure(text="–")
+        self._show_empty_state()
+        self._update_toolbar_state()
+        self._set_status(self._default_status())
+
+    def _on_close_document(self) -> None:
+        if self._scanning or self.session is None:
+            return
+        if self.session.dirty:
+            if not dialogs.ask_yes_no(
+                tr("关闭文档"),
+                tr(
+                    "当前题库还有尚未保存为 JSON 的修改。\n"
+                    "确定关闭文档并返回选择界面吗？未保存的修改将丢失。"
+                ),
+                parent=self,
+                yes_label=tr("关闭并放弃"),
+                no_label=tr("取消"),
+            ):
+                return
+        self._close_review_session()
 
     # -- closing -----------------------------------------------------------
 
@@ -2388,7 +2484,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         study = getattr(self, "_study_window", None)
         if study is not None and study.winfo_exists():
             if not dialogs.ask_yes_no(
-                "正在练习", "还有正在进行的练习 / 考试窗口，确定退出吗？", parent=self
+                tr('正在练习'), tr('还有正在进行的练习 / 考试窗口，确定退出吗？'), parent=self
             ):
                 return
         subjective = getattr(self, "_subjective_window", None)
@@ -2398,13 +2494,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             subjective_open = False
         if subjective_open:
             if not dialogs.ask_yes_no(
-                "正在学习主观题", "还有正在进行的主观题窗口，确定退出吗？", parent=self
+                tr('正在学习主观题'), tr('还有正在进行的主观题窗口，确定退出吗？'), parent=self
             ):
                 return
         if self.session is not None and self.session.dirty:
             if not dialogs.ask_yes_no(
-                "尚未保存",
-                "还有尚未保存为 JSON 的修改，确定退出吗？",
+                tr('尚未保存'),
+                tr('还有尚未保存为 JSON 的修改，确定退出吗？'),
                 parent=self
             ):
                 return
@@ -2454,6 +2550,10 @@ def _write_diagnostics(out_path: str, data_dir: str | Path | None = None) -> int
         "ocr_available": ocr_available(),
         "bundled_llama_server": str(llama_runtime.find_bundled_server()) if llama_runtime.find_bundled_server() else None,
         "bundled_model": str(llama_runtime.find_bundled_model()) if llama_runtime.find_bundled_model() else None,
+        "bundled_fonts": {
+            kind: str(path) if (path := T.bundled_font_path(kind)) else None
+            for kind in ("pixel", "opencode")
+        },
     }
     if example is not None:
         try:
@@ -2480,7 +2580,7 @@ def _write_diagnostics(out_path: str, data_dir: str | Path | None = None) -> int
                     break
                 except Exception:
                     continue
-            draw.text((24, 34), "测试 OCR 123", fill="black", font=font)
+            draw.text((24, 34), tr('测试 OCR 123'), fill="black", font=font)
             buffer = io.BytesIO()
             image.save(buffer, format="PNG")
             info["ocr_test_lines"] = recognize_image(buffer.getvalue())
@@ -2493,9 +2593,9 @@ def _write_diagnostics(out_path: str, data_dir: str | Path | None = None) -> int
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="lazyquiz-gui",
-        description="LazyQuiz 离线题库与刷题助手：文档审校导入、刷题、错题本、模拟考试。",
+        description=tr('LazyQuiz 离线题库与刷题助手：文档审校导入、刷题、错题本、模拟考试。'),
     )
-    parser.add_argument("input", nargs="?", help="启动时自动打开的文档（.docx / .doc / .pdf）")
+    parser.add_argument("input", nargs="?", help=tr('启动时自动打开的文档（.docx / .doc / .pdf）'))
     parser.add_argument("--page", choices=["home", "subjective", "exam", "banks", "wrong", "history", "review", "settings"], default=None, help=argparse.SUPPRESS)
     parser.add_argument("--data-dir", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--diagnose-out", default=None, help=argparse.SUPPRESS)
@@ -2514,7 +2614,7 @@ def main(argv: list[str] | None = None) -> int:
             initial_page=args.page,
         )
     except tk.TclError as exc:
-        print(f"无法启动图形界面：{exc}", file=sys.stderr)
+        print(tr('无法启动图形界面：{0}', exc), file=sys.stderr)
         return 1
     try:
         app.mainloop()
@@ -2528,8 +2628,8 @@ def main(argv: list[str] | None = None) -> int:
             pass
         try:
             dialogs.show_error(
-                "程序出错",
-                "程序遇到错误，详情已写入数据目录的 crash.log：\n\n" + details[-900:],
+                tr('程序出错'),
+                tr('程序遇到错误，详情已写入数据目录的 crash.log：\n\n') + details[-900:],
                 parent=app,
             )
         except Exception:

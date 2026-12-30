@@ -10,13 +10,14 @@ import threading
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import ttk
 
-from .. import __version__
+from .. import __version__, i18n
 from ..ai import AIConfig, AIError, config_from_settings, endpoint_url, extract_file_with_ai
 from ..ai import test_connection as ai_test_connection
 from ..cards import format_intervals, normalize_intervals
 from ..history import now_iso
+from ..i18n import subject_choices, subject_display, tr
 from ..library import BankImportError, LoadedBank, flatten_questions
 from ..schema import OBJECTIVE_TYPES
 from ..settings import AppSettings
@@ -103,7 +104,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         brand = tk.Frame(side, bg=T.SURFACE)
         brand.pack(fill="x", padx=px(self, 18), pady=(px(self, 18), px(self, 8)))
         tk.Label(brand, text="LazyQuiz", bg=T.SURFACE, fg=T.PRIMARY, font=self._font(18, "bold")).pack(anchor="w")
-        tk.Label(brand, text="离线题库 · 刷题助手", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
+        tk.Label(brand, text=tr('离线题库 · 刷题助手'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 2), 0)
         )
 
@@ -113,7 +114,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         for key, label in NAV_ITEMS:
             button = RoundedButton(
                 nav,
-                text=label,
+                text=tr(label),
                 anchor="w",
                 bg=T.SURFACE,
                 fg=T.TEXT,
@@ -131,7 +132,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
 
         footer = tk.Label(
             side,
-            text=f"v{__version__} · 完全离线\n数据只保存在本机",
+            text=tr('v{0} · 完全离线\n数据只保存在本机', __version__),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(8),
@@ -142,7 +143,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
 
         self.theme_toggle_btn = RoundedButton(
             side,
-            text="切换到浅色模式" if T.is_dark() else "切换到深色模式",
+            text=tr('切换到浅色模式') if T.is_dark() else tr('切换到深色模式'),
             anchor="w",
             bg=T.SURFACE,
             fg=T.PRIMARY_DARK,
@@ -173,16 +174,16 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 activebackground=T.PRIMARY_SOFT if active else T.HOVER_BG,
             )
         title, subtitle = PAGE_META[name]
-        self.page_title_label.configure(text=title)
-        self.page_subtitle_label.configure(text=subtitle)
+        self.page_title_label.configure(text=tr(title))
+        self.page_subtitle_label.configure(text=tr(subtitle))
         if name == "review":
             self.header_actions.pack(side="right")
             self._update_toolbar_state()
-            self.status_right.configure(text="修改实时生效 · 导出前请处理全部提示")
+            self.status_right.configure(text=tr('修改实时生效 · 导出前请处理全部提示'))
             self._set_status(self._default_status())
             return
         self.header_actions.pack_forget()
-        self.status_right.configure(text="全部数据保存在本机 · 离线可用")
+        self.status_right.configure(text=tr('全部数据保存在本机 · 离线可用'))
         refreshers: dict[str, Callable[[], None]] = {
             "home": self._refresh_home_page,
             "subjective": self._refresh_subjective_page,
@@ -195,7 +196,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         refresher = refreshers.get(name)
         if refresher is not None:
             refresher()
-        self._set_status(f"就绪 · {title}")
+        self._set_status(tr('就绪 · {0}', tr(title)))
 
     # ------------------------------------------------------------------
     # Shared helpers
@@ -240,23 +241,31 @@ class StudyPagesMixin(SubjectivePagesMixin):
         head_left = tk.Frame(bank_head, bg=T.SURFACE)
         head_left.pack(side="left")
         tk.Label(
-            head_left, text="选择题库", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")
+            head_left, text=tr('选择题库'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")
         ).pack(side="left")
         tk.Label(
             head_left,
-            text="从本地题库中选一份开始复习",
+            text=tr('从本地题库中选一份开始复习'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
         ).pack(side="left", padx=(px(self, 10), 0))
         make_button(
             bank_head,
-            "管理题库 →",
+            tr('管理题库 →'),
             lambda: self.show_page("banks"),
             kind="ghost",
             size=8,
             takefocus=0,
         ).pack(side="right")
+        make_button(
+            bank_head,
+            tr("修改科目"),
+            self._on_edit_home_bank_subject,
+            kind="ghost",
+            size=8,
+            takefocus=0,
+        ).pack(side="right", padx=(0, px(self, 4)))
 
         self.home_bank_frame = tk.Frame(bank_card, bg=T.SURFACE)
         self.home_bank_frame.grid_rowconfigure(0, weight=1)
@@ -268,10 +277,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
             selectmode="browse",
             height=2,
         )
-        self.home_bank_tree.heading("name", text="题库名称", anchor="w")
-        self.home_bank_tree.heading("subject", text="科目", anchor="w")
-        self.home_bank_tree.heading("objective", text="客观题", anchor="center")
-        self.home_bank_tree.heading("reference", text="对照卡", anchor="center")
+        self.home_bank_tree.heading("name", text=tr('题库名称'), anchor="w")
+        self.home_bank_tree.heading("subject", text=tr('科目'), anchor="w")
+        self.home_bank_tree.heading("objective", text=tr('客观题'), anchor="center")
+        self.home_bank_tree.heading("reference", text=tr('对照卡'), anchor="center")
         self.home_bank_tree.column(
             "name", width=px(self, 430), minwidth=px(self, 220), anchor="w", stretch=True
         )
@@ -293,7 +302,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.home_empty_frame = tk.Frame(bank_card, bg=T.SURFACE)
         tk.Label(
             self.home_empty_frame,
-            text="还没有题库。先导入一份题库 JSON，或把 Word / PDF 文档交给“导入审校”变成题库。",
+            text=tr('还没有题库。先导入一份题库 JSON，或把 Word / PDF 文档交给“导入审校”变成题库。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(10),
@@ -301,10 +310,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
         ).pack(anchor="w", pady=(0, px(self, 8)))
         empty_buttons = tk.Frame(self.home_empty_frame, bg=T.SURFACE)
         empty_buttons.pack(anchor="w")
-        make_button(empty_buttons, "导入 JSON 题库…", self._on_import_json, kind="primary", size=9).pack(
+        make_button(empty_buttons, tr('导入 JSON 题库…'), self._on_import_json, kind="primary", size=9).pack(
             side="left"
         )
-        make_button(empty_buttons, "去导入审校文档", self._on_go_review_import, kind="secondary", size=9).pack(
+        make_button(empty_buttons, tr('去导入审校文档'), self._on_go_review_import, kind="secondary", size=9).pack(
             side="left", padx=(px(self, 8), 0)
         )
 
@@ -320,29 +329,29 @@ class StudyPagesMixin(SubjectivePagesMixin):
         mode_title = tk.Frame(mode_head, bg=T.SURFACE)
         mode_title.pack(side="left")
         tk.Label(
-            mode_title, text="选择练习模式", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")
+            mode_title, text=tr('选择练习模式'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")
         ).pack(side="left")
         tk.Label(
-            mode_title, text="点一下即可开始", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
+            mode_title, text=tr('点一下即可开始'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
         ).pack(side="left", padx=(px(self, 10), 0))
         count_frame = tk.Frame(mode_head, bg=T.SURFACE)
         count_frame.pack(side="right")
-        tk.Label(count_frame, text="本次题量", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
+        tk.Label(count_frame, text=tr('本次题量'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
         self.practice_count_var = tk.StringVar(value=str(self.settings.practice_count))
         self.practice_count_spin = RoundedSpinbox(
             count_frame, from_=0, to=9999, textvariable=self.practice_count_var, width=6, font=self._font(9)
         )
         self.practice_count_spin.pack(side="left", padx=(px(self, 6), px(self, 4)))
-        tk.Label(count_frame, text="0 = 全部", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
+        tk.Label(count_frame, text=tr('0 = 全部'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
 
         chapter_frame = tk.Frame(mode_head, bg=T.SURFACE)
         chapter_frame.pack(side="right", padx=(0, px(self, 14)))
-        tk.Label(chapter_frame, text="章节", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
-        self.home_chapter_var = tk.StringVar(value=ALL_CHAPTERS)
+        tk.Label(chapter_frame, text=tr('章节'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
+        self.home_chapter_var = tk.StringVar(value=tr(ALL_CHAPTERS))
         self.home_chapter_combo = RoundedCombobox(
             chapter_frame,
             textvariable=self.home_chapter_var,
-            values=[ALL_CHAPTERS],
+            values=[tr(ALL_CHAPTERS)],
             state="readonly",
             width=16,
             font=self._font(9),
@@ -363,13 +372,17 @@ class StudyPagesMixin(SubjectivePagesMixin):
             icon_bg, icon_fg = icon_colors[key]
             column = 0 if index < 3 else 2
             row = index % 3
-            cell = self._make_mode_row(grid_frame, title, desc, char, icon_bg, icon_fg, key)
+            if i18n.get_language() == "en":
+                badge = {"快": "Q", "序": "S", "随": "R", "考": "E", "错": "W", "背": "M"}.get(char, char)
+            else:
+                badge = tr(char)
+            cell = self._make_mode_row(grid_frame, tr(title), tr(desc), badge, icon_bg, icon_fg, key)
             cell.grid(row=row, column=column, sticky="ew")
 
         tk.Frame(mode_inner, bg=T.BORDER, height=1).pack(fill="x", pady=(px(self, 4), px(self, 2)))
         tk.Label(
             mode_inner,
-            text="本页只练客观题（单选 / 多选 / 判断）；主观题、翻译、填空与对照卡片请到左侧「主观题」页学习。",
+            text=tr('本页只练客观题（单选 / 多选 / 判断）；主观题、翻译、填空与对照卡片请到左侧「主观题」页学习。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -457,13 +470,13 @@ class StudyPagesMixin(SubjectivePagesMixin):
 
     def _refresh_home_chapters(self) -> None:
         bank = self._bank_by_file(self.home_selected_bank_file)
-        values = [ALL_CHAPTERS]
+        values = [tr(ALL_CHAPTERS)]
         if bank is not None:
             values.extend(chapters_for(bank.questions, types=OBJECTIVE_TYPES))
         try:
             self.home_chapter_combo.configure(values=values)
             if self.home_chapter_var.get() not in values:
-                self.home_chapter_var.set(ALL_CHAPTERS)
+                self.home_chapter_var.set(tr(ALL_CHAPTERS))
         except Exception:
             pass
 
@@ -478,9 +491,9 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 iid=bank.path.name,
                 values=(
                     bank.name,
-                    bank.subject or "未分类",
-                    f"{bank.objective_count} 道",
-                    f"{bank.reference_count} 张",
+                    subject_display(bank.subject),
+                    tr('{0} 道', bank.objective_count),
+                    tr('{0} 张', bank.reference_count),
                 ),
             )
         if self.banks:
@@ -508,6 +521,25 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.home_selected_bank_file = selection[0]
         self._refresh_home_chapters()
 
+    def _on_edit_home_bank_subject(self) -> None:
+        bank = self._bank_by_file(self.home_selected_bank_file)
+        if bank is None:
+            dialogs.show_info(tr('提示'), tr('请先选择一个题库。'), parent=self)
+            return
+        subject = dialogs.ask_subject(self, tr("修改科目"), bank.subject)
+        if subject is None:
+            return
+        try:
+            self.library.update_subject(bank.path, subject)
+        except Exception as exc:
+            dialogs.show_error(tr('修改科目失败'), str(exc), parent=self)
+            return
+        self.home_selected_bank_file = bank.path.name
+        self._refresh_home_page()
+        self._set_status(
+            tr("已更新科目：{name} → {subject}", name=bank.name, subject=subject_display(subject))
+        )
+
     def _read_practice_count(self) -> int:
         try:
             return max(0, int(str(self.practice_count_var.get()).strip()))
@@ -522,21 +554,23 @@ class StudyPagesMixin(SubjectivePagesMixin):
             bank = self._bank_by_file(self.home_selected_bank_file)
             self._exam_preselect_file = bank.path.name if bank else None
             chapter = self.home_chapter_var.get()
-            self._exam_preselect_chapter = chapter if chapter != ALL_CHAPTERS else None
+            self._exam_preselect_chapter = (
+                chapter if chapter not in (ALL_CHAPTERS, tr(ALL_CHAPTERS)) else None
+            )
             self.show_page("exam")
             return
         if mode == "wrong":
             wrong_items = self.history.wrong_questions(limit=500)
             if not wrong_items:
-                dialogs.show_info("提示", "当前没有错题，先去练习吧。", parent=self)
+                dialogs.show_info(tr('提示'), tr('当前没有错题，先去练习吧。'), parent=self)
                 return
             questions = [stored_item_to_question(item) for item in wrong_items]
             questions = pick_questions(questions, "wrong", count)
-            self._start_study(questions, "wrong", "错题练习", record_mode="wrong")
+            self._start_study(questions, "wrong", tr('错题练习'), record_mode="wrong")
             return
         bank = self._bank_by_file(self.home_selected_bank_file)
         if bank is None:
-            dialogs.show_info("提示", "请先选择一个题库；如果还没有题库，请到“题库管理”或“导入审校”导入。", parent=self)
+            dialogs.show_info(tr('提示'), tr('请先选择一个题库；如果还没有题库，请到“题库管理”或“导入审校”导入。'), parent=self)
             return
         pool = [
             question
@@ -545,19 +579,19 @@ class StudyPagesMixin(SubjectivePagesMixin):
         ]
         if not pool:
             dialogs.show_info(
-                "提示",
-                "这个题库里没有客观题（单选 / 多选 / 判断）。\n主观题与对照题请到“主观题”页面学习。",
+                tr('提示'),
+                tr('这个题库里没有客观题（单选 / 多选 / 判断）。\n主观题与对照题请到“主观题”页面学习。'),
                 parent=self,
             )
             return
         pool = filter_by_chapter(pool, self.home_chapter_var.get())
         if not pool:
             dialogs.show_info(
-                "提示", "当前章节没有可练习的客观题，请换一个章节或题库。", parent=self
+                tr('提示'), tr('当前章节没有可练习的客观题，请换一个章节或题库。'), parent=self
             )
             return
         questions = pick_questions(pool, mode, count)
-        self._start_study(questions, mode, MODE_LABELS.get(mode, mode), record_mode=mode)
+        self._start_study(questions, mode, tr(MODE_LABELS.get(mode, mode)), record_mode=mode)
 
     # ------------------------------------------------------------------
     # Study session launcher & finish handler
@@ -573,11 +607,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
         record_mode: str | None = None,
     ) -> None:
         if not questions:
-            dialogs.show_info("提示", "没有可用于本次练习的题目。", parent=self)
+            dialogs.show_info(tr('提示'), tr('没有可用于本次练习的题目。'), parent=self)
             return
         existing = getattr(self, "_study_window", None)
         if existing is not None and existing.winfo_exists():
-            dialogs.show_info("提示", "已有一个练习窗口正在运行，请先完成或关闭它。", parent=self)
+            dialogs.show_info(tr('提示'), tr('已有一个练习窗口正在运行，请先完成或关闭它。'), parent=self)
             try:
                 existing.lift()
             except Exception:
@@ -609,7 +643,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         record_mode = meta.get("record_mode", mode)
         if not items:
             if mode != "recite":
-                dialogs.show_info("提示", "本次没有已提交的作答，未保存记录。", parent=self)
+                dialogs.show_info(tr('提示'), tr('本次没有已提交的作答，未保存记录。'), parent=self)
             return
         try:
             self.history.record_attempt(
@@ -621,12 +655,12 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 int(meta.get("elapsed") or 0),
             )
         except Exception as exc:
-            dialogs.show_error("保存记录失败", f"无法写入历史记录：{exc}", parent=self)
+            dialogs.show_error(tr('保存记录失败'), tr('无法写入历史记录：{0}', exc), parent=self)
         if self.current_page == "wrong":
             self._refresh_wrong_page()
         if self.current_page == "history":
             self._refresh_history_page()
-        title = "模拟考试结果" if mode == "exam" else f"{MODE_LABELS.get(record_mode, record_mode)}结果"
+        title = tr('模拟考试结果') if mode == "exam" else tr('{0}结果', tr(MODE_LABELS.get(record_mode, record_mode)))
         self._result_window = ResultWindow(
             self,
             items,
@@ -653,10 +687,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
         left.grid_rowconfigure(1, weight=1)
         left.grid_columnconfigure(0, weight=1)
         tk.Label(
-            left, text="选择题库（可多选）", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold"), anchor="w"
+            left, text=tr('选择题库（可多选）'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold"), anchor="w"
         ).grid(row=0, column=0, sticky="w", padx=px(self, 16), pady=(px(self, 14), px(self, 4)))
         tk.Label(
-            left, text="按住 Ctrl 可多选；不选题型则不能开始考试。", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w"
+            left, text=tr('按住 Ctrl 可多选；不选题型则不能开始考试。'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w"
         ).grid(row=1, column=0, sticky="nw", padx=px(self, 16))
 
         list_frame = tk.Frame(left, bg=T.SURFACE)
@@ -691,14 +725,14 @@ class StudyPagesMixin(SubjectivePagesMixin):
         right.grid(row=0, column=1, sticky="ns")
         inner = tk.Frame(right, bg=T.SURFACE)
         inner.pack(fill="both", expand=True, padx=px(self, 16), pady=px(self, 14))
-        tk.Label(inner, text="考试设置", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
-        tk.Label(inner, text="题型（至少选一种）", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
+        tk.Label(inner, text=tr('考试设置'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(inner, text=tr('题型（至少选一种）'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 10), px(self, 2))
         )
         self.exam_type_vars: dict[str, tk.BooleanVar] = {}
         type_row = tk.Frame(inner, bg=T.SURFACE)
         type_row.pack(anchor="w")
-        for key, label in (("single", "单选"), ("multiple", "多选"), ("judge", "判断")):
+        for key, label in (("single", tr('单选')), ("multiple", tr('多选')), ("judge", tr('判断'))):
             var = tk.BooleanVar(value=True)
             self.exam_type_vars[key] = var
             tk.Checkbutton(
@@ -716,14 +750,14 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 cursor="hand2",
             ).pack(side="left", padx=(0, px(self, 10)))
 
-        tk.Label(inner, text="章节", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
+        tk.Label(inner, text=tr('章节'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 12), px(self, 2))
         )
-        self.exam_chapter_var = tk.StringVar(value=ALL_CHAPTERS)
+        self.exam_chapter_var = tk.StringVar(value=tr(ALL_CHAPTERS))
         self.exam_chapter_combo = RoundedCombobox(
             inner,
             textvariable=self.exam_chapter_var,
-            values=[ALL_CHAPTERS],
+            values=[tr(ALL_CHAPTERS)],
             state="readonly",
             width=18,
             font=self._font(9),
@@ -733,7 +767,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
             "<<ComboboxSelected>>", lambda _event: self._update_exam_available()
         )
 
-        tk.Label(inner, text="题目数量", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
+        tk.Label(inner, text=tr('题目数量'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 12), px(self, 2))
         )
         self.exam_count_var = tk.StringVar(value=str(self.settings.exam_count))
@@ -742,7 +776,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         )
         self.exam_count_spin.pack(anchor="w")
 
-        tk.Label(inner, text="时长（分钟）", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
+        tk.Label(inner, text=tr('时长（分钟）'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 12), px(self, 2))
         )
         self.exam_minutes_var = tk.StringVar(value=str(self.settings.exam_minutes))
@@ -750,18 +784,18 @@ class StudyPagesMixin(SubjectivePagesMixin):
             inner, from_=0, to=600, textvariable=self.exam_minutes_var, width=8, font=self._font(10)
         )
         self.exam_minutes_spin.pack(anchor="w")
-        tk.Label(inner, text="0 = 不限时", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
+        tk.Label(inner, text=tr('0 = 不限时'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 2), 0)
         )
 
         self.exam_available_label = tk.Label(
-            inner, text="当前可用：0 道题", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
+            inner, text=tr('当前可用：0 道题'), bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
         )
         self.exam_available_label.pack(anchor="w", pady=(px(self, 14), px(self, 6)))
-        make_button(inner, "开始考试", self._on_start_exam, kind="primary").pack(fill="x", pady=(0, px(self, 6)))
+        make_button(inner, tr('开始考试'), self._on_start_exam, kind="primary").pack(fill="x", pady=(0, px(self, 6)))
         tk.Label(
             inner,
-            text="交卷后自动判分\n做错的题会进入错题本",
+            text=tr('交卷后自动判分\n做错的题会进入错题本'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -780,14 +814,14 @@ class StudyPagesMixin(SubjectivePagesMixin):
         for bank in selected:
             chapter_questions.extend(bank.questions)
         chapters = chapters_for(chapter_questions, types=OBJECTIVE_TYPES)
-        values = [ALL_CHAPTERS, *chapters]
+        values = [tr(ALL_CHAPTERS), *chapters]
         try:
             self.exam_chapter_combo.configure(values=values)
             current = self.exam_chapter_var.get()
             if preferred and preferred in values:
                 self.exam_chapter_var.set(preferred)
             elif current not in values:
-                self.exam_chapter_var.set(ALL_CHAPTERS)
+                self.exam_chapter_var.set(tr(ALL_CHAPTERS))
         except Exception:
             pass
 
@@ -807,9 +841,9 @@ class StudyPagesMixin(SubjectivePagesMixin):
         for bank in self.banks:
             listbox.insert(
                 "end",
-                f"{bank.name}（客观题 {bank.objective_count} 道"
-                + (f"，对照卡片 {bank.reference_count} 张" if bank.reference_count else "")
-                + "）",
+                tr('{0}（客观题 {1} 道', bank.name, bank.objective_count)
+                + (tr('，对照卡片 {0} 张', bank.reference_count) if bank.reference_count else "")
+                + tr("）"),
             )
         for index, bank in enumerate(self.banks):
             if bank.path.name in previous:
@@ -830,14 +864,14 @@ class StudyPagesMixin(SubjectivePagesMixin):
         try:
             chapter = self.exam_chapter_var.get()
         except Exception:
-            chapter = ALL_CHAPTERS
+            chapter = tr(ALL_CHAPTERS)
         pool = filter_by_chapter(pool, chapter)
         return pool, types, selected_banks
 
     def _update_exam_available(self) -> None:
         pool, _types, _banks = self._exam_pool()
         total = len(pool)
-        self.exam_available_label.configure(text=f"当前可用：{total} 道题")
+        self.exam_available_label.configure(text=tr('当前可用：{0} 道题', total))
         self.exam_count_spin.configure(to=max(1, total))
         if total > 0:
             try:
@@ -852,15 +886,15 @@ class StudyPagesMixin(SubjectivePagesMixin):
     def _on_start_exam(self) -> None:
         indices = self.exam_bank_list.curselection()
         if not indices:
-            dialogs.show_info("提示", "请先选择至少一个题库。", parent=self)
+            dialogs.show_info(tr('提示'), tr('请先选择至少一个题库。'), parent=self)
             return
         types = {key for key, var in self.exam_type_vars.items() if var.get()}
         if not types:
-            dialogs.show_info("提示", "请至少勾选一种题型。", parent=self)
+            dialogs.show_info(tr('提示'), tr('请至少勾选一种题型。'), parent=self)
             return
         pool, _types, selected_banks = self._exam_pool()
         if not pool:
-            dialogs.show_info("提示", "所选题库中没有符合题型 / 章节筛选的题目。", parent=self)
+            dialogs.show_info(tr('提示'), tr('所选题库中没有符合题型 / 章节筛选的题目。'), parent=self)
             return
         try:
             count = int(str(self.exam_count_var.get()).strip())
@@ -876,7 +910,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.settings.exam_minutes = minutes
         self._persist_settings()
         questions = sample_exam(pool, count, types)
-        self._start_study(questions, "exam", "模拟考试", minutes=minutes, record_mode="exam")
+        self._start_study(questions, "exam", tr('模拟考试'), minutes=minutes, record_mode="exam")
 
     # ------------------------------------------------------------------
     # Bank management page
@@ -889,19 +923,23 @@ class StudyPagesMixin(SubjectivePagesMixin):
 
         toolbar = tk.Frame(page, bg=T.BG)
         toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
-        make_button(toolbar, "导入 JSON 题库…", self._on_import_json, kind="primary", size=9).pack(side="left")
-        make_button(toolbar, "导入文档（去审校）", self._on_go_review_import, kind="secondary", size=9).pack(
+        make_button(toolbar, tr('导入 JSON 题库…'), self._on_import_json, kind="primary", size=9).pack(side="left")
+        make_button(toolbar, tr('导入文档（去审校）'), self._on_go_review_import, kind="secondary", size=9).pack(
             side="left", padx=(px(self, 8), 0)
         )
         self.view_bank_btn = make_button(
-            toolbar, "查看题目", self._on_view_bank_questions, kind="secondary", size=9, state="disabled"
+            toolbar, tr('查看题目'), self._on_view_bank_questions, kind="secondary", size=9, state="disabled"
         )
         self.view_bank_btn.pack(side="left", padx=(px(self, 8), 0))
+        self.subject_bank_btn = make_button(
+            toolbar, tr("修改科目"), self._on_edit_bank_subject, kind="secondary", size=9, state="disabled"
+        )
+        self.subject_bank_btn.pack(side="left", padx=(px(self, 8), 0))
         self.delete_bank_btn = make_button(
-            toolbar, "删除题库", self._on_delete_bank, kind="ghost", size=9, state="disabled"
+            toolbar, tr('删除题库'), self._on_delete_bank, kind="ghost", size=9, state="disabled"
         )
         self.delete_bank_btn.pack(side="left", padx=(px(self, 4), 0))
-        make_button(toolbar, "打开题库文件夹", self._on_open_banks_folder, kind="ghost", size=9).pack(
+        make_button(toolbar, tr('打开题库文件夹'), self._on_open_banks_folder, kind="ghost", size=9).pack(
             side="right"
         )
 
@@ -910,7 +948,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.banks_summary_label = tk.Label(info, text="", bg=T.BG, fg=T.MUTED, font=self._font(9))
         self.banks_summary_label.pack(side="left")
         self.banks_invalid_btn = make_button(
-            info, "查看格式错误", self._on_show_bank_errors, kind="ghost", size=8, state="disabled"
+            info, tr('查看格式错误'), self._on_show_bank_errors, kind="ghost", size=8, state="disabled"
         )
         self.banks_invalid_btn.pack(side="right")
 
@@ -925,11 +963,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
         columns = ("name", "subject", "count", "file", "source")
         self.bank_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", selectmode="browse")
         for column, heading, width, anchor in (
-            ("name", "题库名称", 260, "w"),
-            ("subject", "科目", 130, "w"),
-            ("count", "题目数", 180, "center"),
-            ("file", "文件名", 180, "w"),
-            ("source", "来源文档", 180, "w"),
+            ("name", tr('题库名称'), 260, "w"),
+            ("subject", tr('科目'), 130, "w"),
+            ("count", tr('题目数'), 180, "center"),
+            ("file", tr('文件名'), 180, "w"),
+            ("source", tr('来源文档'), 180, "w"),
         ):
             self.bank_tree.heading(column, text=heading, anchor=anchor)
             self.bank_tree.column(column, width=px(self, width), anchor=anchor, stretch=(column == "name"))
@@ -949,7 +987,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         tree.delete(*tree.get_children())
         for bank in self.banks:
             count_text = (
-                f"{bank.question_count}（客观 {bank.objective_count} / 对照 {bank.reference_count}）"
+                tr('{0}（客观 {1} / 对照 {2}）', bank.question_count, bank.objective_count, bank.reference_count)
                 if bank.reference_count
                 else str(bank.question_count)
             )
@@ -959,7 +997,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 iid=bank.path.name,
                 values=(
                     bank.name,
-                    bank.subject or "—",
+                    subject_display(bank.subject),
                     count_text,
                     bank.path.name,
                     bank.source_file or "—",
@@ -967,12 +1005,12 @@ class StudyPagesMixin(SubjectivePagesMixin):
             )
         total_questions = sum(bank.question_count for bank in self.banks)
         total_reference = sum(bank.reference_count for bank in self.banks)
-        summary = f"共 {len(self.banks)} 个题库、{total_questions} 道题"
+        summary = tr('共 {0} 个题库、{1} 道题', len(self.banks), total_questions)
         if total_reference:
-            summary += f"（其中对照卡片 {total_reference} 张）"
-        summary += "。"
+            summary += tr('（其中对照卡片 {0} 张）', total_reference)
+        summary += tr("。")
         if self.invalid_banks:
-            summary += f"  ⚠ {len(self.invalid_banks)} 个文件格式错误。"
+            summary += tr('  ⚠ {0} 个文件格式错误。', len(self.invalid_banks))
         self.banks_summary_label.configure(text=summary)
         self.banks_invalid_btn.configure(state="normal" if self.invalid_banks else "disabled")
         if keep and keep in tree.get_children():
@@ -985,6 +1023,30 @@ class StudyPagesMixin(SubjectivePagesMixin):
         state = "normal" if has_selection else "disabled"
         self.view_bank_btn.configure(state=state)
         self.delete_bank_btn.configure(state=state)
+        self.subject_bank_btn.configure(state=state)
+
+    def _on_edit_bank_subject(self) -> None:
+        bank = self._selected_library_bank()
+        if bank is None:
+            dialogs.show_info(tr('提示'), tr('请先选择一个题库。'), parent=self)
+            return
+        subject = dialogs.ask_subject(self, tr("修改科目"), bank.subject)
+        if subject is None:
+            return
+        try:
+            self.library.update_subject(bank.path, subject)
+        except Exception as exc:
+            dialogs.show_error(tr('修改科目失败'), str(exc), parent=self)
+            return
+        keep = bank.path.name
+        self._refresh_banks_page()
+        if keep in self.bank_tree.get_children():
+            self.bank_tree.selection_set(keep)
+            self.bank_tree.focus(keep)
+        self._update_bank_buttons()
+        self._set_status(
+            tr("已更新科目：{name} → {subject}", name=bank.name, subject=subject_display(subject))
+        )
 
     def _selected_library_bank(self) -> LoadedBank | None:
         selection = self.bank_tree.selection()
@@ -993,11 +1055,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
         return self._bank_by_file(selection[0])
 
     def _on_import_json(self) -> None:
-        path = filedialog.askopenfilename(
-            parent=self,
-            title="选择题库 JSON 文件",
+        path = dialogs.ask_open_file(
+            self,
+            tr("选择题库 JSON 文件"),
             initialdir=str(self.library.banks_dir),
-            filetypes=[("JSON 文件", "*.json"), ("所有文件", "*.*")],
+            filetypes=[(tr("JSON 文件"), "*.json"), (tr("所有文件"), "*.*")],
         )
         if not path:
             return
@@ -1008,10 +1070,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
             detail = str(exc)
             if lines and len(detail) < 40:
                 detail += "\n" + "\n".join(lines)
-            dialogs.show_error("导入失败", detail, parent=self)
+            dialogs.show_error(tr('导入失败'), detail, parent=self)
             return
         except Exception as exc:
-            dialogs.show_error("导入失败", f"无法导入题库：{exc}", parent=self)
+            dialogs.show_error(tr('导入失败'), tr('无法导入题库：{0}', exc), parent=self)
             return
         self.home_selected_bank_file = target.name
         self._refresh_banks_page()
@@ -1019,29 +1081,29 @@ class StudyPagesMixin(SubjectivePagesMixin):
             self.bank_tree.selection_set(target.name)
             self.bank_tree.focus(target.name)
         self._update_bank_buttons()
-        dialogs.show_info("导入成功", f"题库已加入本地题库列表：\n{target}", parent=self)
+        dialogs.show_info(tr('导入成功'), tr('题库已加入本地题库列表：\n{0}', target), parent=self)
 
     def _on_delete_bank(self) -> None:
         bank = self._selected_library_bank()
         if bank is None:
             return
         if not dialogs.ask_yes_no(
-            "删除题库",
-            f"确定从本地题库列表删除“{bank.name}”吗？\n\n会删除文件：\n{bank.path}\n历史记录与错题本不受影响。",
+            tr('删除题库'),
+            tr('确定从本地题库列表删除“{0}”吗？\n\n会删除文件：\n{1}\n历史记录与错题本不受影响。', bank.name, bank.path),
             parent=self
         ):
             return
         try:
             self.library.remove(bank.path)
         except Exception as exc:
-            dialogs.show_error("删除失败", str(exc), parent=self)
+            dialogs.show_error(tr('删除失败'), str(exc), parent=self)
             return
         self._refresh_banks_page()
 
     def _on_view_bank_questions(self) -> None:
         bank = self._selected_library_bank()
         if bank is None:
-            dialogs.show_info("提示", "请先选择一个题库。", parent=self)
+            dialogs.show_info(tr('提示'), tr('请先选择一个题库。'), parent=self)
             return
         BankPreviewWindow(self, bank)
 
@@ -1049,18 +1111,18 @@ class StudyPagesMixin(SubjectivePagesMixin):
         try:
             open_folder(self.library.banks_dir)
         except Exception as exc:
-            dialogs.show_error("无法打开文件夹", str(exc), parent=self)
+            dialogs.show_error(tr('无法打开文件夹'), str(exc), parent=self)
 
     def _on_show_bank_errors(self) -> None:
         if not self.invalid_banks:
             return
         parts: list[str] = []
         for path, issues in self.invalid_banks[:8]:
-            first = issues[0].message if issues else "格式错误"
-            parts.append(f"· {path.name}：{first}")
+            first = issues[0].message if issues else tr('格式错误')
+            parts.append(tr("· {0}：{1}", path.name, first))
         if len(self.invalid_banks) > 8:
-            parts.append(f"…… 另有 {len(self.invalid_banks) - 8} 个文件")
-        dialogs.show_warning("题库文件格式错误", "\n".join(parts), parent=self)
+            parts.append(tr('…… 另有 {0} 个文件', len(self.invalid_banks) - 8))
+        dialogs.show_warning(tr('题库文件格式错误'), "\n".join(parts), parent=self)
 
     def _on_go_review_import(self) -> None:
         self.show_page("review")
@@ -1080,30 +1142,30 @@ class StudyPagesMixin(SubjectivePagesMixin):
 
         toolbar = tk.Frame(page, bg=T.BG)
         toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
-        make_button(toolbar, "重练错题", self._on_wrong_practice, kind="primary", size=9).pack(side="left")
-        make_button(toolbar, "刷新", self._refresh_wrong_page, kind="secondary", size=9).pack(
+        make_button(toolbar, tr('重练错题'), self._on_wrong_practice, kind="primary", size=9).pack(side="left")
+        make_button(toolbar, tr('刷新'), self._refresh_wrong_page, kind="secondary", size=9).pack(
             side="left", padx=(px(self, 8), 0)
         )
-        tk.Label(toolbar, text="题库", bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(
+        tk.Label(toolbar, text=tr('题库'), bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(
             side="left", padx=(px(self, 14), 0)
         )
-        self.wrong_bank_var = tk.StringVar(value="全部题库")
+        self.wrong_bank_var = tk.StringVar(value=tr('全部题库'))
         self.wrong_bank_combo = RoundedCombobox(
             toolbar,
             textvariable=self.wrong_bank_var,
-            values=["全部题库"],
+            values=[tr('全部题库')],
             state="readonly",
             width=14,
             font=self._font(9),
         )
         self.wrong_bank_combo.pack(side="left", padx=(px(self, 5), px(self, 8)))
         self.wrong_bank_combo.bind("<<ComboboxSelected>>", self._on_wrong_filter_changed)
-        tk.Label(toolbar, text="章节", bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(side="left")
-        self.wrong_chapter_var = tk.StringVar(value=ALL_CHAPTERS)
+        tk.Label(toolbar, text=tr('章节'), bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(side="left")
+        self.wrong_chapter_var = tk.StringVar(value=tr(ALL_CHAPTERS))
         self.wrong_chapter_combo = RoundedCombobox(
             toolbar,
             textvariable=self.wrong_chapter_var,
-            values=[ALL_CHAPTERS],
+            values=[tr(ALL_CHAPTERS)],
             state="readonly",
             width=14,
             font=self._font(9),
@@ -1124,10 +1186,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
         columns = ("bank", "type", "stem", "answer")
         self.wrong_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", selectmode="browse")
         for column, heading, width, anchor in (
-            ("bank", "来源题库", 190, "w"),
-            ("type", "题型", 58, "center"),
-            ("stem", "题干", 560, "w"),
-            ("answer", "正确答案", 100, "center"),
+            ("bank", tr('来源题库'), 190, "w"),
+            ("type", tr('题型'), 58, "center"),
+            ("stem", tr('题干'), 560, "w"),
+            ("answer", tr('正确答案'), 100, "center"),
         ):
             self.wrong_tree.heading(column, text=heading, anchor=anchor)
             self.wrong_tree.column(column, width=px(self, width), anchor=anchor, stretch=(column == "stem"))
@@ -1164,24 +1226,24 @@ class StudyPagesMixin(SubjectivePagesMixin):
             chapter = str(item.get("chapter") or "").strip()
             if chapter and chapter not in chapters:
                 chapters.append(chapter)
-        bank_values = ["全部题库", *banks]
-        chapter_values = [ALL_CHAPTERS, *chapters]
+        bank_values = [tr('全部题库'), *banks]
+        chapter_values = [tr(ALL_CHAPTERS), *chapters]
         self.wrong_bank_combo.configure(values=bank_values)
         self.wrong_chapter_combo.configure(values=chapter_values)
         if self.wrong_bank_var.get() not in bank_values:
-            self.wrong_bank_var.set("全部题库")
+            self.wrong_bank_var.set(tr('全部题库'))
         if self.wrong_chapter_var.get() not in chapter_values:
-            self.wrong_chapter_var.set(ALL_CHAPTERS)
+            self.wrong_chapter_var.set(tr(ALL_CHAPTERS))
 
     def _apply_wrong_filters(self) -> None:
         bank = self.wrong_bank_var.get().strip()
         chapter = self.wrong_chapter_var.get().strip()
         items = list(self._wrong_all_items)
-        if bank and bank != "全部题库":
+        if bank and bank != tr('全部题库'):
             items = [
                 item for item in items if str(item.get("bank_name") or "").strip() == bank
             ]
-        if chapter and chapter != ALL_CHAPTERS:
+        if chapter and chapter != tr(ALL_CHAPTERS):
             items = [
                 item for item in items if str(item.get("chapter") or "").strip() == chapter
             ]
@@ -1198,20 +1260,20 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 iid=str(index),
                 values=(
                     item.get("bank_name") or "—",
-                    {"single": "单选", "multiple": "多选", "judge": "判断"}.get(qtype, qtype),
+                    {"single": tr('单选'), "multiple": tr('多选'), "judge": tr('判断')}.get(qtype, qtype),
                     " ".join(str(item.get("stem", "")).split())[:72],
                     display_answer(qtype, item.get("answer", [])),
                 ),
             )
         if error:
-            self.wrong_count_label.configure(text=f"读取失败：{error}")
+            self.wrong_count_label.configure(text=tr('读取失败：{0}', error))
         elif len(self._wrong_items) != len(self._wrong_all_items):
             self.wrong_count_label.configure(
-                text=f"当前错题 {len(self._wrong_items)} 道（全部 {len(self._wrong_all_items)} 道）"
+                text=tr('当前错题 {0} 道（全部 {1} 道）', len(self._wrong_items), len(self._wrong_all_items))
             )
         else:
-            self.wrong_count_label.configure(text=f"当前错题 {len(self._wrong_items)} 道")
-        self._set_wrong_detail("点击上面的题目查看详情；点击“重练错题”开始重做。")
+            self.wrong_count_label.configure(text=tr('当前错题 {0} 道', len(self._wrong_items)))
+        self._set_wrong_detail(tr('点击上面的题目查看详情；点击“重练错题”开始重做。'))
 
     def _on_wrong_filter_changed(self, _event=None) -> None:
         self._apply_wrong_filters()
@@ -1253,13 +1315,13 @@ class StudyPagesMixin(SubjectivePagesMixin):
     def _on_wrong_practice(self) -> None:
         if not self._wrong_items:
             if self._wrong_all_items:
-                dialogs.show_info("提示", "当前筛选条件下没有错题，请调整题库 / 章节筛选。", parent=self)
+                dialogs.show_info(tr('提示'), tr('当前筛选条件下没有错题，请调整题库 / 章节筛选。'), parent=self)
             else:
-                dialogs.show_info("提示", "现在没有错题，先去练习吧。", parent=self)
+                dialogs.show_info(tr('提示'), tr('现在没有错题，先去练习吧。'), parent=self)
             return
         questions = [stored_item_to_question(item) for item in self._wrong_items]
         questions = pick_questions(questions, "wrong", 0)
-        self._start_study(questions, "wrong", "错题练习", record_mode="wrong")
+        self._start_study(questions, "wrong", tr('错题练习'), record_mode="wrong")
 
     # ------------------------------------------------------------------
     # History page
@@ -1275,9 +1337,9 @@ class StudyPagesMixin(SubjectivePagesMixin):
         toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
         self.history_summary_label = tk.Label(toolbar, text="", bg=T.BG, fg=T.MUTED, font=self._font(9))
         self.history_summary_label.pack(side="left")
-        make_button(toolbar, "刷新", self._refresh_history_page, kind="secondary", size=9).pack(side="right")
+        make_button(toolbar, tr('刷新'), self._refresh_history_page, kind="secondary", size=9).pack(side="right")
         make_button(
-            toolbar, "章节统计", self._on_show_chapter_stats, kind="secondary", size=9
+            toolbar, tr('章节统计'), self._on_show_chapter_stats, kind="secondary", size=9
         ).pack(side="right", padx=(0, px(self, 8)))
 
         # Learning overview cards -----------------------------------------
@@ -1288,11 +1350,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.history_stat_labels: dict[str, tk.Label] = {}
         for column, (key, title) in enumerate(
             (
-                ("attempts", "练习次数"),
-                ("answered", "累计作答"),
-                ("accuracy", "累计正确率"),
-                ("wrong", "当前错题"),
-                ("needs_work", "待巩固卡片"),
+                ("attempts", tr('练习次数')),
+                ("answered", tr('累计作答')),
+                ("accuracy", tr('累计正确率')),
+                ("wrong", tr('当前错题')),
+                ("needs_work", tr('待巩固卡片')),
             )
         ):
             stats_frame.grid_columnconfigure(column, weight=1, uniform="hist_stat")
@@ -1320,13 +1382,13 @@ class StudyPagesMixin(SubjectivePagesMixin):
         columns = ("time", "mode", "banks", "total", "correct", "score", "duration")
         self.history_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", selectmode="browse")
         for column, heading, width, anchor in (
-            ("time", "时间", 150, "center"),
-            ("mode", "模式", 96, "center"),
-            ("banks", "题库", 280, "w"),
-            ("total", "题量", 58, "center"),
-            ("correct", "答对", 58, "center"),
-            ("score", "得分", 70, "center"),
-            ("duration", "用时", 70, "center"),
+            ("time", tr('时间'), 150, "center"),
+            ("mode", tr('模式'), 96, "center"),
+            ("banks", tr('题库'), 280, "w"),
+            ("total", tr('题量'), 58, "center"),
+            ("correct", tr('答对'), 58, "center"),
+            ("score", tr('得分'), 70, "center"),
+            ("duration", tr('用时'), 70, "center"),
         ):
             self.history_tree.heading(column, text=heading, anchor=anchor)
             self.history_tree.column(column, width=px(self, width), anchor=anchor, stretch=(column == "banks"))
@@ -1369,19 +1431,19 @@ class StudyPagesMixin(SubjectivePagesMixin):
             self._attempts = self.history.list_attempts(limit=500)
         except Exception as exc:
             self._attempts = []
-            self.history_summary_label.configure(text=f"读取历史失败：{exc}")
+            self.history_summary_label.configure(text=tr('读取历史失败：{0}', exc))
             self._refresh_history_stats()
             return
         for attempt in self._attempts:
             try:
-                banks = "、".join(json.loads(attempt.get("bank_names") or "[]"))
+                banks = tr("、").join(json.loads(attempt.get("bank_names") or "[]"))
             except Exception:
                 banks = str(attempt.get("bank_names") or "")
             total = int(attempt.get("total") or 0)
             correct = int(attempt.get("correct") or 0)
             score = round(correct / total * 100) if total else 0
             stamp = str(attempt.get("finished_at") or "").replace("T", " ")
-            mode_label = MODE_LABELS.get(attempt.get("mode", ""), attempt.get("mode", ""))
+            mode_label = tr(MODE_LABELS.get(attempt.get("mode", ""), attempt.get("mode", "")))
             tree.insert(
                 "",
                 "end",
@@ -1392,21 +1454,21 @@ class StudyPagesMixin(SubjectivePagesMixin):
                     banks or "—",
                     total,
                     correct,
-                    f"{score} 分",
+                    tr('{0} 分', score),
                     format_duration(attempt.get("duration_sec", 0)),
                 ),
             )
-        self.history_summary_label.configure(text=f"共 {len(self._attempts)} 条记录（双击查看详情）")
+        self.history_summary_label.configure(text=tr('共 {0} 条记录（双击查看详情）', len(self._attempts)))
         self._refresh_history_stats()
 
     def _on_show_chapter_stats(self) -> None:
         try:
             rows = self.history.chapter_stats()
         except Exception as exc:
-            dialogs.show_error("读取失败", f"无法读取章节统计：{exc}", parent=self)
+            dialogs.show_error(tr('读取失败'), tr('无法读取章节统计：{0}', exc), parent=self)
             return
         if not rows:
-            dialogs.show_info("提示", "还没有作答记录，先去练习吧。", parent=self)
+            dialogs.show_info(tr('提示'), tr('还没有作答记录，先去练习吧。'), parent=self)
             return
         existing = getattr(self, "_chapter_stats_window", None)
         try:
@@ -1425,17 +1487,17 @@ class StudyPagesMixin(SubjectivePagesMixin):
             attempt_id = int(selection[0])
             items = self.history.get_items(attempt_id)
         except Exception as exc:
-            dialogs.show_error("读取失败", str(exc), parent=self)
+            dialogs.show_error(tr('读取失败'), str(exc), parent=self)
             return
         if not items:
-            dialogs.show_info("提示", "这条记录里没有题目。", parent=self)
+            dialogs.show_info(tr('提示'), tr('这条记录里没有题目。'), parent=self)
             return
         attempt = next((a for a in self._attempts if int(a["id"]) == attempt_id), {})
         stamp = str(attempt.get("finished_at") or "").replace("T", " ")[:16]
         ResultWindow(
             self,
             items,
-            title=f"历史记录 · {stamp}" if stamp else "历史记录",
+            title=tr('历史记录 · {0}', stamp) if stamp else tr('历史记录'),
             elapsed=int(attempt.get("duration_sec") or 0),
             mode=str(attempt.get("mode") or "quick"),
         )
@@ -1458,10 +1520,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
         appearance_card.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 10)))
         appearance_pad = tk.Frame(appearance_card, bg=T.SURFACE)
         appearance_pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
-        tk.Label(appearance_pad, text="外观", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(appearance_pad, text=tr('外观'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
         tk.Label(
             appearance_pad,
-            text="浅色模式采用柔和的纸张色调（非纯白），深色模式低亮度分层；切换立即生效并保存到本机设置。",
+            text=tr('浅色模式采用柔和的纸张色调（非纯白），深色模式低亮度分层；切换立即生效并保存到本机设置。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -1470,7 +1532,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         theme_row = tk.Frame(appearance_pad, bg=T.SURFACE)
         theme_row.pack(anchor="w")
         self.theme_var = tk.StringVar(value=self.settings.theme_mode)
-        for value, label in (("light", "浅色模式"), ("dark", "深色模式")):
+        for value, label in (("light", tr('浅色模式')), ("dark", tr('深色模式'))):
             tk.Radiobutton(
                 theme_row,
                 text=label,
@@ -1490,10 +1552,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
         font_row = tk.Frame(appearance_pad, bg=T.SURFACE)
         font_row.pack(anchor="w", pady=(px(self, 10), 0))
         tk.Label(
-            font_row, text="界面字号", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
+            font_row, text=tr('界面字号'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
         ).pack(side="left", padx=(0, px(self, 8)))
         self.font_scale_var = tk.StringVar(value=f"{self.settings.font_scale:.1f}")
-        for value, label in (("0.9", "小"), ("1.0", "标准"), ("1.1", "大"), ("1.2", "特大")):
+        for value, label in (("0.9", tr('小')), ("1.0", tr('标准')), ("1.1", tr('大')), ("1.2", tr('特大'))):
             tk.Radiobutton(
                 font_row,
                 text=label,
@@ -1511,7 +1573,67 @@ class StudyPagesMixin(SubjectivePagesMixin):
             ).pack(side="left", padx=(0, px(self, 16)))
         tk.Label(
             font_row,
-            text="立即生效（不影响题库与进度）",
+            text=tr('立即生效（不影响题库与进度）'),
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(8),
+        ).pack(side="left", padx=(px(self, 4), 0))
+
+        family_row = tk.Frame(appearance_pad, bg=T.SURFACE)
+        family_row.pack(anchor="w", pady=(px(self, 10), 0))
+        tk.Label(
+            family_row, text=tr("界面字体"), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
+        ).pack(side="left", padx=(0, px(self, 8)))
+        self.font_family_var = tk.StringVar(value=self.settings.font_family)
+        for value in T.FONT_FAMILIES:
+            tk.Radiobutton(
+                family_row,
+                text=tr(T.FONT_FAMILY_LABELS[value]),
+                value=value,
+                variable=self.font_family_var,
+                command=self._on_font_family_selected,
+                bg=T.SURFACE,
+                activebackground=T.SURFACE,
+                fg=T.TEXT,
+                selectcolor=T.SURFACE,
+                highlightthickness=0,
+                bd=0,
+                font=self._font(10),
+                cursor="hand2",
+            ).pack(side="left", padx=(0, px(self, 16)))
+        tk.Label(
+            family_row,
+            text=tr("自带像素字体与 Inter，离线可用"),
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(8),
+        ).pack(side="left", padx=(px(self, 4), 0))
+
+        language_row = tk.Frame(appearance_pad, bg=T.SURFACE)
+        language_row.pack(anchor="w", pady=(px(self, 10), 0))
+        tk.Label(
+            language_row, text=tr("界面语言"), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
+        ).pack(side="left", padx=(0, px(self, 8)))
+        self.language_var = tk.StringVar(value=self.settings.language)
+        for value in i18n.LANGUAGES:
+            tk.Radiobutton(
+                language_row,
+                text=i18n.LANGUAGE_LABELS[value],
+                value=value,
+                variable=self.language_var,
+                command=self._on_language_selected,
+                bg=T.SURFACE,
+                activebackground=T.SURFACE,
+                fg=T.TEXT,
+                selectcolor=T.SURFACE,
+                highlightthickness=0,
+                bd=0,
+                font=self._font(10),
+                cursor="hand2",
+            ).pack(side="left", padx=(0, px(self, 16)))
+        tk.Label(
+            language_row,
+            text=tr("题库名称默认使用导入文件名，可随时手动修改"),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(8),
@@ -1522,11 +1644,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
         ai_card.grid(row=1, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 10)))
         pad = tk.Frame(ai_card, bg=T.SURFACE)
         pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
-        tk.Label(pad, text="AI 识别（可选增强）", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(pad, text=tr('AI 识别（可选增强）'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
         tk.Label(
             pad,
-            text="规则解析是主路径；AI 识别只在“导入审校”页点击“AI 识别文档…”时使用。\n"
-            "默认调用本地模型服务（完全离线）；也可以改用在线 API —— 在线模式会把文档文字发送给你填写的服务商，并按你的账号计费。",
+            text=tr('规则解析是主路径；AI 识别只在“导入审校”页点击“AI 识别文档…”时使用。\n默认调用本地模型服务（完全离线）；也可以改用在线 API —— 在线模式会把文档文字发送给你填写的服务商，并按你的账号计费。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -1538,8 +1659,8 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.ai_backend_var = tk.StringVar(value="local")
         backend_row = tk.Frame(pad, bg=T.SURFACE)
         backend_row.pack(anchor="w", pady=(0, px(self, 8)))
-        tk.Label(backend_row, text="默认使用", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
-        for value, label in (("local", "本地 AI（离线）"), ("online", "在线 API（可选）")):
+        tk.Label(backend_row, text=tr('默认使用'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
+        for value, label in (("local", tr('本地 AI（离线）')), ("online", tr('在线 API（可选）'))):
             tk.Radiobutton(
                 backend_row,
                 text=label,
@@ -1562,12 +1683,12 @@ class StudyPagesMixin(SubjectivePagesMixin):
             entry = RoundedEntry(parent, textvariable=var, font=self._font(10), show=show or "")
             entry.grid(row=row, column=1, sticky="ew", pady=px(self, 4))
             if browse is not None:
-                make_button(parent, "浏览…", browse, kind="secondary", size=8).grid(
+                make_button(parent, tr('浏览…'), browse, kind="secondary", size=8).grid(
                     row=row, column=2, sticky="w", padx=(px(self, 6), 0), pady=px(self, 4)
                 )
             return entry
 
-        tk.Label(pad, text="本地 AI（llama.cpp / Ollama 的 OpenAI 兼容接口）", bg=T.SURFACE, fg=T.PRIMARY_DARK, font=self._font(10, "bold")).pack(
+        tk.Label(pad, text=tr('本地 AI（llama.cpp / Ollama 的 OpenAI 兼容接口）'), bg=T.SURFACE, fg=T.PRIMARY_DARK, font=self._font(10, "bold")).pack(
             anchor="w", pady=(px(self, 4), px(self, 4))
         )
         local_grid = tk.Frame(pad, bg=T.SURFACE)
@@ -1577,30 +1698,29 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.local_model_var = tk.StringVar()
         self.local_server_var = tk.StringVar()
         self.local_model_path_var = tk.StringVar()
-        form_entry(local_grid, 0, "接口地址", self.local_url_var)
-        form_entry(local_grid, 1, "模型名称", self.local_model_var)
+        form_entry(local_grid, 0, tr('接口地址'), self.local_url_var)
+        form_entry(local_grid, 1, tr('模型名称'), self.local_model_var)
         form_entry(
             local_grid,
             2,
             "llama-server",
             self.local_server_var,
             browse=lambda: self._browse_into(
-                self.local_server_var, "选择 llama-server 可执行文件", [("可执行文件", "*.exe"), ("所有文件", "*.*")]
+                self.local_server_var, tr('选择 llama-server 可执行文件'), [(tr('可执行文件'), "*.exe"), (tr('所有文件'), "*.*")]
             ),
         )
         form_entry(
             local_grid,
             3,
-            "GGUF 模型",
+            tr('GGUF 模型'),
             self.local_model_path_var,
             browse=lambda: self._browse_into(
-                self.local_model_path_var, "选择 GGUF 模型文件", [("GGUF 模型", "*.gguf"), ("所有文件", "*.*")]
+                self.local_model_path_var, tr('选择 GGUF 模型文件'), [(tr('GGUF 模型'), "*.gguf"), (tr('所有文件'), "*.*")]
             ),
         )
         tk.Label(
             pad,
-            text="提示：接口地址可指向已启动的 Ollama（如 http://127.0.0.1:11434/v1，模型名 qwen3:8b）或 llama-server；\n"
-            "如果两项路径留空，程序会自动查找应用旁的 ai-pack 文件夹（llama-server + models/*.gguf）。",
+            text=tr('提示：接口地址可指向已启动的 Ollama（如 http://127.0.0.1:11434/v1，模型名 qwen3:8b）或 llama-server；\n如果两项路径留空，程序会自动查找应用旁的 ai-pack 文件夹（llama-server + models/*.gguf）。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(8),
@@ -1611,11 +1731,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
         test_local_row = tk.Frame(pad, bg=T.SURFACE)
         test_local_row.pack(fill="x", pady=(0, px(self, 6)))
         self.test_local_btn = make_button(
-            test_local_row, "测试本地连接", lambda: self._test_ai_backend("local"), kind="secondary", size=9
+            test_local_row, tr('测试本地连接'), lambda: self._test_ai_backend("local"), kind="secondary", size=9
         )
         self.test_local_btn.pack(side="left")
 
-        tk.Label(pad, text="在线 API（可选，仅在你主动使用 AI 识别时发送文字）", bg=T.SURFACE, fg=T.PRIMARY_DARK, font=self._font(10, "bold")).pack(
+        tk.Label(pad, text=tr('在线 API（可选，仅在你主动使用 AI 识别时发送文字）'), bg=T.SURFACE, fg=T.PRIMARY_DARK, font=self._font(10, "bold")).pack(
             anchor="w", pady=(px(self, 10), px(self, 4))
         )
         online_grid = tk.Frame(pad, bg=T.SURFACE)
@@ -1624,15 +1744,15 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.online_url_var = tk.StringVar()
         self.online_model_var = tk.StringVar()
         self.online_key_var = tk.StringVar()
-        form_entry(online_grid, 0, "接口地址", self.online_url_var)
-        form_entry(online_grid, 1, "模型名称", self.online_model_var)
+        form_entry(online_grid, 0, tr('接口地址'), self.online_url_var)
+        form_entry(online_grid, 1, tr('模型名称'), self.online_model_var)
         self.online_key_entry = form_entry(online_grid, 2, "API Key", self.online_key_var, show="*")
         key_row = tk.Frame(pad, bg=T.SURFACE)
         key_row.pack(fill="x")
         self.show_key_var = tk.BooleanVar(value=False)
         tk.Checkbutton(
             key_row,
-            text="显示 API Key",
+            text=tr('显示 API Key'),
             variable=self.show_key_var,
             command=self._toggle_online_key,
             bg=T.SURFACE,
@@ -1646,7 +1766,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         ).pack(side="left")
         tk.Label(
             key_row,
-            text="API Key 只保存在本机数据目录的 settings.json 中，请勿把该文件发给别人。",
+            text=tr('API Key 只保存在本机数据目录的 settings.json 中，请勿把该文件发给别人。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(8),
@@ -1654,7 +1774,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         test_online_row = tk.Frame(pad, bg=T.SURFACE)
         test_online_row.pack(fill="x", pady=(px(self, 2), 0))
         self.test_online_btn = make_button(
-            test_online_row, "测试在线连接", lambda: self._test_ai_backend("online"), kind="secondary", size=9
+            test_online_row, tr('测试在线连接'), lambda: self._test_ai_backend("online"), kind="secondary", size=9
         )
         self.test_online_btn.pack(side="left")
 
@@ -1664,12 +1784,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
         subj_pad = tk.Frame(subj_card, bg=T.SURFACE)
         subj_pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
         tk.Label(
-            subj_pad, text="主观题复习间隔", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")
+            subj_pad, text=tr('主观题复习间隔'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")
         ).pack(anchor="w")
         tk.Label(
             subj_pad,
-            text="在主观题页面用 B 回忆自评标记“掌握”后，会按下面的天数间隔安排下次复习；"
-            "标记“不会 / 模糊”的卡片进入待巩固，不设日期。",
+            text=tr('在主观题页面用 B 回忆自评标记“掌握”后，会按下面的天数间隔安排下次复习；标记“不会 / 模糊”的卡片进入待巩固，不设日期。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -1680,7 +1799,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         intervals_row = tk.Frame(subj_pad, bg=T.SURFACE)
         intervals_row.pack(anchor="w", pady=(0, px(self, 6)))
         tk.Label(
-            intervals_row, text="复习间隔（天）", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
+            intervals_row, text=tr('复习间隔（天）'), bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
         ).pack(side="left")
         self.subjective_intervals_var = tk.StringVar(
             value=format_intervals(self.settings.subjective_intervals)
@@ -1691,7 +1810,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.subjective_intervals_entry.pack(side="left", padx=(px(self, 8), px(self, 8)))
         tk.Label(
             intervals_row,
-            text="用逗号分隔，默认 1, 3, 7, 15, 30；最大 365 天",
+            text=tr('用逗号分隔，默认 1, 3, 7, 15, 30；最大 365 天'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(8),
@@ -1699,7 +1818,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.subjective_cram_var = tk.BooleanVar(value=bool(self.settings.subjective_cram))
         tk.Checkbutton(
             subj_pad,
-            text="冲刺模式：忽略到期日（所有卡片随时可练；“今日到期”也会显示全部卡片）",
+            text=tr('冲刺模式：忽略到期日（所有卡片随时可练；“今日到期”也会显示全部卡片）'),
             variable=self.subjective_cram_var,
             bg=T.SURFACE,
             activebackground=T.SURFACE,
@@ -1716,10 +1835,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
         data_card.grid(row=3, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 10)))
         data_pad = tk.Frame(data_card, bg=T.SURFACE)
         data_pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
-        tk.Label(data_pad, text="数据与隐私", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(data_pad, text=tr('数据与隐私'), bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
         tk.Label(
             data_pad,
-            text="核心提取、题库与刷题记录全部保存在本机，不联网、无遥测。",
+            text=tr('核心提取、题库与刷题记录全部保存在本机，不联网、无遥测。'),
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(9),
@@ -1733,14 +1852,14 @@ class StudyPagesMixin(SubjectivePagesMixin):
         data_buttons.pack(anchor="w")
         make_button(
             data_buttons,
-            "打开数据文件夹",
+            tr('打开数据文件夹'),
             lambda: self._open_folder_safe(self.data_dir),
             kind="secondary",
             size=9,
         ).pack(side="left")
         make_button(
             data_buttons,
-            "打开题库文件夹",
+            tr('打开题库文件夹'),
             lambda: self._open_folder_safe(self.library.banks_dir),
             kind="ghost",
             size=9,
@@ -1748,10 +1867,10 @@ class StudyPagesMixin(SubjectivePagesMixin):
 
         save_row = tk.Frame(inner, bg=T.BG)
         save_row.grid(row=4, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 16)))
-        make_button(save_row, "保存设置", self._on_save_settings, kind="primary").pack(side="left")
+        make_button(save_row, tr('保存设置'), self._on_save_settings, kind="primary").pack(side="left")
         tk.Label(
             save_row,
-            text="修改 AI 设置后请点击“保存设置”；AI 识别的结果仍会进入审校界面供你逐题核对。",
+            text=tr('修改 AI 设置后请点击“保存设置”；AI 识别的结果仍会进入审校界面供你逐题核对。'),
             bg=T.BG,
             fg=T.MUTED,
             font=self._font(9),
@@ -1764,6 +1883,8 @@ class StudyPagesMixin(SubjectivePagesMixin):
     def _refresh_settings_page(self) -> None:
         settings = self.settings
         self.theme_var.set(settings.theme_mode)
+        self.font_family_var.set(settings.font_family)
+        self.language_var.set(settings.language)
         self.font_scale_var.set(f"{settings.font_scale:.1f}")
         self.ai_backend_var.set(settings.ai_backend)
         self.local_url_var.set(settings.local_base_url)
@@ -1798,12 +1919,82 @@ class StudyPagesMixin(SubjectivePagesMixin):
             scale = 1.0
         self.apply_font_scale(scale)
 
+    def _on_font_family_selected(self) -> None:
+        if self._loading:
+            return
+        self.apply_font_family(self.font_family_var.get())
+
+    def _on_language_selected(self) -> None:
+        if self._loading:
+            return
+        self.apply_language(self.language_var.get())
+
+    def _rebuild_blocked(self, reason: str) -> bool:
+        """Return True (and tell the user) when UI cannot be rebuilt now."""
+
+        if self._scanning:
+            dialogs.show_info(tr('提示'), tr("正在处理文档，请稍候再调整界面。"), parent=self)
+            self._refresh_theme_controls()
+            return True
+        study = getattr(self, "_study_window", None)
+        subjective = getattr(self, "_subjective_window", None)
+        try:
+            study_open = study is not None and study.winfo_exists()
+        except Exception:
+            study_open = False
+        try:
+            subjective_open = subjective is not None and subjective.winfo_exists()
+        except Exception:
+            subjective_open = False
+        if study_open or subjective_open:
+            dialogs.show_info(
+                tr('提示'),
+                tr("请先结束当前练习 / 考试 / 主观题窗口，再调整界面。"),
+                parent=self,
+            )
+            self._refresh_theme_controls()
+            return True
+        return False
+
+    def apply_font_family(self, value: object) -> bool:
+        """Apply the global UI font choice immediately (rebuilds the UI)."""
+
+        family = T.set_font_family(value)
+        if self._rebuild_blocked("font"):
+            T.set_font_family(self.settings.font_family)
+            return False
+        if family == self.settings.font_family and family == T.get_font_family():
+            return True
+        self.settings.font_family = family
+        self._persist_settings()
+        T.ensure_bundled_fonts()
+        T.set_font_family(family)
+        self._rebuild_ui_for_theme()
+        T.apply_titlebar_theme(self)
+        return True
+
+    def apply_language(self, value: object) -> bool:
+        """Switch UI language (简体中文 / English / 繁體中文) and rebuild UI."""
+
+        language = i18n.normalize_language(value)
+        if self._rebuild_blocked("language"):
+            i18n.set_language(self.settings.language)
+            return False
+        if language == self.settings.language and language == i18n.get_language():
+            return True
+        self.settings.language = language
+        self._persist_settings()
+        i18n.set_language(language)
+        self._rebuild_ui_for_theme()
+        T.apply_titlebar_theme(self)
+        return True
+
     def apply_font_scale(self, scale: object) -> bool:
         """Apply a UI font scale immediately (rebuilds the interface in place)."""
 
         scale = T.set_font_scale(scale)
         if self._scanning:
-            dialogs.show_info("提示", "正在处理文档，请稍候再调整字号。", parent=self)
+            dialogs.show_info(tr('提示'), tr('正在处理文档，请稍候再调整字号。'), parent=self)
             self._refresh_theme_controls()
             return False
         study = getattr(self, "_study_window", None)
@@ -1817,7 +2008,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         except Exception:
             subjective_open = False
         if study_open or subjective_open:
-            dialogs.show_info("提示", "请先结束当前练习 / 考试 / 主观题窗口，再调整字号。", parent=self)
+            dialogs.show_info(tr('提示'), tr('请先结束当前练习 / 考试 / 主观题窗口，再调整字号。'), parent=self)
             T.set_font_scale(self.settings.font_scale)
             self._refresh_theme_controls()
             return False
@@ -1836,7 +2027,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
 
         mode = "dark" if str(mode).strip().lower() == "dark" else "light"
         if self._scanning:
-            dialogs.show_info("提示", "正在处理文档，请稍候再切换主题。", parent=self)
+            dialogs.show_info(tr('提示'), tr('正在处理文档，请稍候再切换主题。'), parent=self)
             self._refresh_theme_controls()
             return False
         study = getattr(self, "_study_window", None)
@@ -1850,7 +2041,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         except Exception:
             subjective_open = False
         if study_open or subjective_open:
-            dialogs.show_info("提示", "请先结束当前练习 / 考试 / 主观题窗口，再切换主题。", parent=self)
+            dialogs.show_info(tr('提示'), tr('请先结束当前练习 / 考试 / 主观题窗口，再切换主题。'), parent=self)
             self._refresh_theme_controls()
             return False
         if mode == T.current_theme() and self.settings.theme_mode == mode:
@@ -1866,7 +2057,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         return True
 
     def _refresh_theme_controls(self) -> None:
-        """Reset theme radio vars to the persisted value after a refused switch."""
+        """Reset appearance radio vars to the persisted values after a refusal."""
 
         try:
             self.theme_var.set(self.settings.theme_mode)
@@ -1874,6 +2065,14 @@ class StudyPagesMixin(SubjectivePagesMixin):
             pass
         try:
             self.font_scale_var.set(f"{self.settings.font_scale:.1f}")
+        except Exception:
+            pass
+        try:
+            self.font_family_var.set(self.settings.font_family)
+        except Exception:
+            pass
+        try:
+            self.language_var.set(self.settings.language)
         except Exception:
             pass
 
@@ -1899,7 +2098,12 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self._subjective_window = None
         self._result_window = None
         self._chapter_stats_window = None
+        i18n.set_language(self.settings.language)
+        T.set_font_family(self.settings.font_family)
         self.font_scale = T.set_font_scale(self.settings.font_scale)
+        T.ensure_bundled_fonts()
+        self.family = T.pick_font_family(self)
+        self.title(tr("LazyQuiz · 离线题库与刷题助手"))
 
         self._setup_style()
         self._build_ui()
@@ -1911,6 +2115,8 @@ class StudyPagesMixin(SubjectivePagesMixin):
             self._loading = True
             try:
                 self.name_var.set(session.name)
+                self.subject_var.set(subject_display(session.bank.subject))
+                self.subject_combo.configure(values=subject_choices(session.bank.subject))
             finally:
                 self._loading = False
             self._populate_question_tree()
@@ -1925,7 +2131,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self.show_page(current_page)
 
     def _browse_into(self, var: tk.StringVar, title: str, filetypes: list[tuple[str, str]]) -> None:
-        path = filedialog.askopenfilename(parent=self, title=title, filetypes=filetypes)
+        path = dialogs.ask_open_file(self, title, filetypes=filetypes)
         if path:
             var.set(path)
 
@@ -1936,7 +2142,7 @@ class StudyPagesMixin(SubjectivePagesMixin):
         try:
             open_folder(folder)
         except Exception as exc:
-            dialogs.show_error("无法打开文件夹", str(exc), parent=self)
+            dialogs.show_error(tr('无法打开文件夹'), str(exc), parent=self)
 
     def _collect_settings_from_ui(self) -> AppSettings:
         settings = AppSettings.from_dict(self.settings.to_dict())
@@ -1959,24 +2165,34 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 settings.font_scale = value
         except (TypeError, ValueError):
             pass
+        try:
+            family = self.font_family_var.get()
+            if family in T.FONT_FAMILIES:
+                settings.font_family = family
+        except Exception:
+            pass
+        try:
+            settings.language = i18n.normalize_language(self.language_var.get())
+        except Exception:
+            pass
         return settings
 
     def _on_save_settings(self) -> None:
         settings = self._collect_settings_from_ui()
         active = settings.active_ai()
         if not active["base_url"] or not active["model"]:
-            dialogs.show_warning("提示", "当前默认使用的 AI 后端需要填写接口地址和模型名称。", parent=self)
+            dialogs.show_warning(tr('提示'), tr('当前默认使用的 AI 后端需要填写接口地址和模型名称。'), parent=self)
             return
         if settings.ai_backend == "online" and not active["api_key"]:
-            dialogs.show_warning("提示", "已选择在线 API，请先填写 API Key。", parent=self)
+            dialogs.show_warning(tr('提示'), tr('已选择在线 API，请先填写 API Key。'), parent=self)
             return
         try:
             settings.save(self.data_dir / "settings.json")
         except Exception as exc:
-            dialogs.show_error("保存失败", f"无法写入设置文件：{exc}", parent=self)
+            dialogs.show_error(tr('保存失败'), tr('无法写入设置文件：{0}', exc), parent=self)
             return
         self.settings = settings
-        dialogs.show_info("已保存", "设置已保存到本机。", parent=self)
+        dialogs.show_info(tr('已保存'), tr('设置已保存到本机。'), parent=self)
 
     def _test_ai_backend(self, backend: str) -> None:
         settings = self._collect_settings_from_ui()
@@ -2003,13 +2219,13 @@ class StudyPagesMixin(SubjectivePagesMixin):
         try:
             endpoint_url(config.base_url)
             if not config.model.strip():
-                raise AIError("未填写模型名称。")
+                raise AIError(tr('未填写模型名称。'))
             if backend == "online" and not config.api_key.strip():
-                raise AIError("未填写 API Key。")
+                raise AIError(tr('未填写 API Key。'))
         except AIError as exc:
-            dialogs.show_warning("提示", str(exc), parent=self)
+            dialogs.show_warning(tr('提示'), str(exc), parent=self)
             return
-        button.configure(state="disabled", text="测试中…")
+        button.configure(state="disabled", text=tr('测试中…'))
         result_queue: queue.Queue = queue.Queue()
 
         def worker() -> None:
@@ -2029,15 +2245,15 @@ class StudyPagesMixin(SubjectivePagesMixin):
                 return
             if not button.winfo_exists():
                 return
-            button.configure(state="normal", text="测试本地连接" if backend == "local" else "测试在线连接")
+            button.configure(state="normal", text=tr('测试本地连接') if backend == "local" else tr('测试在线连接'))
             if kind == "ok":
                 dialogs.show_info(
-                    "连接成功",
-                    "接口可以正常调用。\n\n模型返回：" + " ".join(str(payload).split())[:80],
+                    tr('连接成功'),
+                    tr('接口可以正常调用。\n\n模型返回：') + " ".join(str(payload).split())[:80],
                     parent=self,
                 )
             else:
-                dialogs.show_error("连接失败", str(payload), parent=self)
+                dialogs.show_error(tr('连接失败'), str(payload), parent=self)
 
         self.after(100, poll)
 
@@ -2053,19 +2269,17 @@ class StudyPagesMixin(SubjectivePagesMixin):
         try:
             endpoint_url(active["base_url"])
             if not active["model"]:
-                raise AIError("未填写模型名称，请先到“设置”页配置。")
+                raise AIError(tr('未填写模型名称，请先到“设置”页配置。'))
             if active["backend"] == "online" and not active["api_key"]:
-                raise AIError("在线 API 尚未填写 API Key，请到“设置”页配置。")
+                raise AIError(tr('在线 API 尚未填写 API Key，请到“设置”页配置。'))
         except AIError as exc:
-            if dialogs.ask_yes_no("AI 尚未配置", f"{exc}\n\n现在去设置页配置吗？", parent=self):
+            if dialogs.ask_yes_no(tr('AI 尚未配置'), tr('{0}\n\n现在去设置页配置吗？', exc), parent=self):
                 self.show_page("settings")
             return
         if active["backend"] == "online":
             if not dialogs.ask_yes_no(
-                "使用在线 API 识别？",
-                "将把所选文档的文字发送到：\n"
-                f"{active['base_url']}\n模型：{active['model']}\n\n"
-                "这会消耗你账号的 API 额度。是否继续？",
+                tr('使用在线 API 识别？'),
+                tr('将把所选文档的文字发送到：\n{0}\n模型：{1}\n\n这会消耗你账号的 API 额度。是否继续？', active['base_url'], active['model']),
                 parent=self
             ):
                 return
@@ -2076,15 +2290,15 @@ class StudyPagesMixin(SubjectivePagesMixin):
             if self.session is not None and self.session.source_path
             else str(Path.home() / "Desktop")
         )
-        path = filedialog.askopenfilename(
-            parent=self,
-            title="选择要 AI 识别的题库文档（.docx / .doc / .pdf）",
+        path = dialogs.ask_open_file(
+            self,
+            tr("选择要 AI 识别的题库文档（.docx / .doc / .pdf）"),
             initialdir=initial,
             filetypes=[
-                ("支持的文档", "*.docx *.doc *.pdf"),
-                ("Word 文档", "*.docx *.doc"),
-                ("PDF 文档", "*.pdf"),
-                ("所有文件", "*.*"),
+                (tr("支持的文档"), "*.docx *.doc *.pdf"),
+                (tr("Word 文档"), "*.docx *.doc"),
+                (tr("PDF 文档"), "*.pdf"),
+                (tr("所有文件"), "*.*"),
             ],
         )
         if not path:
@@ -2108,11 +2322,11 @@ class StudyPagesMixin(SubjectivePagesMixin):
         self._scan_queue = scan_queue
         cancel_event = threading.Event()
         self._scan_cancel_event = cancel_event
-        self.progress_label.configure(text=f"正在启动 AI 并识别：{path.name} …")
+        self.progress_label.configure(text=tr('正在启动 AI 并识别：{0} …', path.name))
         self.progress_frame.grid(row=1, column=0, sticky="ew")
         self.progress_bar.start(12)
         self._update_toolbar_state()
-        self._set_status(f"正在用 AI 识别 {path.name} …")
+        self._set_status(tr('正在用 AI 识别 {0} …', path.name))
         self.update_idletasks()
 
         def worker() -> None:

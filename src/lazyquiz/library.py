@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .diagnostics import Issue
+from .i18n import tr
 from .schema import (
     OBJECTIVE_TYPES,
     REFERENCE_TYPES,
@@ -153,14 +154,14 @@ def load_bank_file(path: str | Path) -> LoadedBank:
     try:
         data = json.loads(target.read_text(encoding="utf-8-sig"))
     except OSError as exc:
-        raise BankImportError(f"无法读取文件：{exc}") from exc
+        raise BankImportError(tr('无法读取文件：{0}', exc)) from exc
     except json.JSONDecodeError as exc:
         raise BankImportError(
-            f"JSON 语法错误（第 {exc.lineno} 行第 {exc.colno} 列）：{exc.msg}"
+            tr('JSON 语法错误（第 {0} 行第 {1} 列）：{2}', exc.lineno, exc.colno, exc.msg)
         ) from exc
     issues = validate_bank(data)
     if issues:
-        raise BankImportError(f"题库校验未通过（{len(issues)} 个问题）：{issues[0].message}", issues)
+        raise BankImportError(tr('题库校验未通过（{0} 个问题）：{1}', len(issues), issues[0].message), issues)
     return _bank_from_dict(target, data)
 
 
@@ -180,7 +181,7 @@ class BankLibrary:
             try:
                 data = json.loads(path.read_text(encoding="utf-8-sig"))
             except OSError as exc:
-                invalid.append((path, [Issue("bank.read_error", f"无法读取：{exc}", "error")]))
+                invalid.append((path, [Issue("bank.read_error", tr('无法读取：{0}', exc), "error")]))
                 continue
             except json.JSONDecodeError as exc:
                 invalid.append(
@@ -189,7 +190,7 @@ class BankLibrary:
                         [
                             Issue(
                                 "bank.json_error",
-                                f"JSON 语法错误（第 {exc.lineno} 行第 {exc.colno} 列）：{exc.msg}",
+                                tr('JSON 语法错误（第 {0} 行第 {1} 列）：{2}', exc.lineno, exc.colno, exc.msg),
                                 "error",
                             )
                         ],
@@ -225,16 +226,16 @@ class BankLibrary:
         try:
             data = json.loads(source_path.read_text(encoding="utf-8-sig"))
         except OSError as exc:
-            raise BankImportError(f"无法读取文件：{exc}") from exc
+            raise BankImportError(tr('无法读取文件：{0}', exc)) from exc
         except json.JSONDecodeError as exc:
             raise BankImportError(
-                f"JSON 语法错误（第 {exc.lineno} 行第 {exc.colno} 列）：{exc.msg}"
+                tr('JSON 语法错误（第 {0} 行第 {1} 列）：{2}', exc.lineno, exc.colno, exc.msg)
             ) from exc
 
         issues = validate_bank(data)
         if issues:
             raise BankImportError(
-                f"题库校验未通过（{len(issues)} 个问题）：{issues[0].message}", issues
+                tr('题库校验未通过（{0} 个问题）：{1}', len(issues), issues[0].message), issues
             )
 
         meta = data.get("bank") if isinstance(data.get("bank"), dict) else {}
@@ -270,8 +271,41 @@ class BankLibrary:
         target = Path(path).resolve()
         banks_dir = self.banks_dir.resolve()
         if target.parent != banks_dir:
-            raise ValueError("只能删除题库文件夹内的文件")
+            raise ValueError(tr('只能删除题库文件夹内的文件'))
         target.unlink()
+
+    def update_subject(self, path: str | Path, subject: str) -> Path:
+        """Update ``bank.subject`` in an existing library JSON file in place."""
+
+        target = Path(path).resolve()
+        banks_dir = self.banks_dir.resolve()
+        if target.parent != banks_dir:
+            raise ValueError(tr('只能修改题库文件夹内的文件'))
+        try:
+            data = json.loads(target.read_text(encoding="utf-8-sig"))
+        except OSError as exc:
+            raise BankImportError(tr('无法读取文件：{0}', exc)) from exc
+        except json.JSONDecodeError as exc:
+            raise BankImportError(
+                tr('JSON 语法错误（第 {0} 行第 {1} 列）：{2}', exc.lineno, exc.colno, exc.msg)
+            ) from exc
+        if not isinstance(data, dict):
+            raise BankImportError(tr('题库顶层必须是一个 JSON 对象'))
+        meta = data.get("bank") if isinstance(data.get("bank"), dict) else {}
+        meta = dict(meta)
+        meta["subject"] = str(subject or "").strip()
+        data = dict(data)
+        data["bank"] = meta
+        issues = validate_bank(data)
+        if issues:
+            raise BankImportError(
+                tr('题库校验未通过（{0} 个问题）：{1}', len(issues), issues[0].message), issues
+            )
+        payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        temp = target.with_name(target.name + ".tmp")
+        temp.write_text(payload, encoding="utf-8")
+        temp.replace(target)
+        return target
 
     def example_source(self) -> Path | None:
         from .storage import example_path

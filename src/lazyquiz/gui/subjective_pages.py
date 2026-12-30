@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as _dt
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import ttk
 
 from ..cards import (
     SCOPE_ALL,
@@ -19,6 +19,7 @@ from ..cards import (
     format_intervals,
     type_display_label,
 )
+from ..i18n import tr
 from ..library import flatten_questions
 from ..reference_export import write_export
 from ..review import session_from_bank_file
@@ -45,6 +46,18 @@ SUBJECTIVE_TYPE_FILTERS: dict[str, str | None] = {
     "数值题": "numeric",
     "对照题": "reference",
 }
+
+
+def _subjective_type_labels() -> list[str]:
+    return [tr(key) for key in SUBJECTIVE_TYPE_FILTERS]
+
+
+def _subjective_type_value(label: object) -> str | None:
+    text = str(label or "")
+    for key, value in SUBJECTIVE_TYPE_FILTERS.items():
+        if text in (key, tr(key)):
+            return value
+    return None
 
 # Scopes shown as tabs above the card list.
 SUBJECTIVE_TABS: tuple[tuple[str, str], ...] = (
@@ -95,7 +108,7 @@ def _short(text: object, limit: int = 80) -> str:
 def _rating_label(rating: object) -> str:
     from ..cards import RATING_LABELS
 
-    return RATING_LABELS.get(str(rating or ""), "")
+    return tr(RATING_LABELS.get(str(rating or ""), ""))
 
 
 class SubjectivePagesMixin:
@@ -117,36 +130,36 @@ class SubjectivePagesMixin:
         # Toolbar --------------------------------------------------------
         toolbar = tk.Frame(page, bg=T.BG)
         toolbar.grid(row=0, column=0, sticky="ew", padx=T.px(self, 18), pady=(T.px(self, 14), T.px(self, 4)))
-        tk.Label(toolbar, text="题库", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
-        self.subjective_bank_var = tk.StringVar(value="全部题库")
+        tk.Label(toolbar, text=tr('题库'), bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
+        self.subjective_bank_var = tk.StringVar(value=tr('全部题库'))
         self.subjective_bank_combo = RoundedCombobox(
             toolbar,
             textvariable=self.subjective_bank_var,
-            values=["全部题库"],
+            values=[tr('全部题库')],
             state="readonly",
             width=16,
             font=T.font(self, 9),
         )
         self.subjective_bank_combo.pack(side="left", padx=(T.px(self, 5), T.px(self, 8)))
         self.subjective_bank_combo.bind("<<ComboboxSelected>>", self._on_subjective_filter_changed)
-        tk.Label(toolbar, text="题型", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
-        self.subjective_type_var = tk.StringVar(value="全部对照题")
+        tk.Label(toolbar, text=tr('题型'), bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
+        self.subjective_type_var = tk.StringVar(value=tr('全部对照题'))
         self.subjective_type_combo = RoundedCombobox(
             toolbar,
             textvariable=self.subjective_type_var,
-            values=list(SUBJECTIVE_TYPE_FILTERS.keys()),
+            values=_subjective_type_labels(),
             state="readonly",
-            width=9,
+            width=16,
             font=T.font(self, 9),
         )
         self.subjective_type_combo.pack(side="left", padx=(T.px(self, 5), T.px(self, 8)))
         self.subjective_type_combo.bind("<<ComboboxSelected>>", self._on_subjective_filter_changed)
-        tk.Label(toolbar, text="章节", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
-        self.subjective_chapter_var = tk.StringVar(value=ALL_CHAPTERS)
+        tk.Label(toolbar, text=tr('章节'), bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
+        self.subjective_chapter_var = tk.StringVar(value=tr(ALL_CHAPTERS))
         self.subjective_chapter_combo = RoundedCombobox(
             toolbar,
             textvariable=self.subjective_chapter_var,
-            values=[ALL_CHAPTERS],
+            values=[tr(ALL_CHAPTERS)],
             state="readonly",
             width=12,
             font=T.font(self, 9),
@@ -155,20 +168,20 @@ class SubjectivePagesMixin:
         self.subjective_chapter_combo.bind(
             "<<ComboboxSelected>>", self._on_subjective_filter_changed
         )
-        tk.Label(toolbar, text="搜索", bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
+        tk.Label(toolbar, text=tr('搜索'), bg=T.BG, fg=T.MUTED, font=T.font(self, 9)).pack(side="left")
         self.subjective_search_var = tk.StringVar(value="")
         self.subjective_search_var.trace_add("write", self._on_subjective_filter_changed)
         self.subjective_search_entry = RoundedEntry(
             toolbar, textvariable=self.subjective_search_var, width=10, font=T.font(self, 9)
         )
         self.subjective_search_entry.pack(side="left", padx=(T.px(self, 5), T.px(self, 8)), fill="x", expand=True)
-        make_button(toolbar, "刷新", self._refresh_subjective_page, kind="ghost", size=9).pack(side="left")
+        make_button(toolbar, tr('刷新'), self._refresh_subjective_page, kind="ghost", size=9).pack(side="left")
         make_button(
-            toolbar, "编辑题库…", self._on_edit_subjective_bank, kind="secondary", size=9
+            toolbar, tr('编辑题库…'), self._on_edit_subjective_bank, kind="secondary", size=9
         ).pack(side="left", padx=(T.px(self, 4), 0))
         self.subjective_export_btn = make_button(
             toolbar,
-            "导出卡片 ▾",
+            tr('导出卡片 ▾'),
             self._on_export_menu_click,
             kind="secondary",
             size=9,
@@ -184,13 +197,13 @@ class SubjectivePagesMixin:
             font=T.font(self, 9),
         )
         self._subjective_export_menu.add_command(
-            label="Markdown（.md）", command=lambda: self._on_export_subjective("md")
+            label=tr("Markdown（.md）"), command=lambda: self._on_export_subjective("md")
         )
         self._subjective_export_menu.add_command(
-            label="可打印 HTML（.html）", command=lambda: self._on_export_subjective("html")
+            label=tr('可打印 HTML（.html）'), command=lambda: self._on_export_subjective("html")
         )
         self._subjective_export_menu.add_command(
-            label="纯文本（.txt）", command=lambda: self._on_export_subjective("txt")
+            label=tr('纯文本（.txt）'), command=lambda: self._on_export_subjective("txt")
         )
 
         # Mode cards -----------------------------------------------------
@@ -214,12 +227,12 @@ class SubjectivePagesMixin:
                 radius=8,
                 font=T.font(self, 11, "bold"),
             ).pack(side="left")
-            tk.Label(top, text=title, bg=T.SURFACE, fg=T.TEXT, font=T.font(self, 11, "bold")).pack(
+            tk.Label(top, text=tr(title), bg=T.SURFACE, fg=T.TEXT, font=T.font(self, 11, "bold")).pack(
                 side="left", padx=(T.px(self, 8), 0)
             )
             tk.Label(
                 inner,
-                text=desc,
+                text=tr(desc),
                 bg=T.SURFACE,
                 fg=T.MUTED,
                 font=T.font(self, 9),
@@ -229,7 +242,7 @@ class SubjectivePagesMixin:
             ).pack(fill="x", anchor="w", pady=(T.px(self, 4), T.px(self, 6)))
             make_button(
                 inner,
-                action,
+                tr(action),
                 lambda value=mode: self._on_start_subjective_mode(value),
                 kind="primary" if mode == "recall" else "secondary",
                 size=9,
@@ -249,7 +262,7 @@ class SubjectivePagesMixin:
         for scope, label in SUBJECTIVE_TABS:
             button = RoundedButton(
                 tabs,
-                text=label,
+                text=tr(label),
                 command=lambda value=scope: self._set_subjective_scope(value),
                 bg=T.SURFACE,
                 fg=T.MUTED,
@@ -292,10 +305,10 @@ class SubjectivePagesMixin:
             tree_frame, columns=columns, show="headings", selectmode="browse", height=10
         )
         for column, heading, width, anchor in (
-            ("status", "状态", 70, "center"),
-            ("type", "题型", 82, "center"),
-            ("stem", "题干", 280, "w"),
-            ("due", "下次复习", 104, "center"),
+            ("status", tr('状态'), 70, "center"),
+            ("type", tr('题型'), 82, "center"),
+            ("stem", tr('题干'), 280, "w"),
+            ("due", tr('下次复习'), 104, "center"),
         ):
             self.subjective_tree.heading(column, text=heading, anchor=anchor)
             self.subjective_tree.column(
@@ -376,11 +389,11 @@ class SubjectivePagesMixin:
         answer_head = tk.Frame(detail, bg=T.HEADER_BG)
         answer_head.grid(row=3, column=0, sticky="ew", pady=(T.px(self, 10), T.px(self, 4)))
         tk.Label(
-            answer_head, text="参考答案", bg=T.HEADER_BG, fg=T.TEXT, font=T.font(self, 10, "bold")
+            answer_head, text=tr('参考答案'), bg=T.HEADER_BG, fg=T.TEXT, font=T.font(self, 10, "bold")
         ).pack(side="left")
         tk.Label(
             answer_head,
-            text="完整展示 · 不自动判分",
+            text=tr('完整展示 · 不自动判分'),
             bg=T.HEADER_BG,
             fg=T.MUTED,
             font=T.font(self, 8),
@@ -418,7 +431,7 @@ class SubjectivePagesMixin:
         actions.grid(row=5, column=0, sticky="ew", pady=(T.px(self, 8), 0))
         self.subjective_detail_browse_btn = make_button(
             actions,
-            "A 浏览",
+            tr('A 浏览'),
             lambda: self._on_subjective_start_from_detail("browse"),
             kind="secondary",
             size=8,
@@ -426,7 +439,7 @@ class SubjectivePagesMixin:
         self.subjective_detail_browse_btn.pack(side="right", padx=(T.px(self, 6), 0))
         self.subjective_detail_recall_btn = make_button(
             actions,
-            "B 从这张回忆",
+            tr('B 从这张回忆'),
             lambda: self._on_subjective_start_from_detail("recall"),
             kind="primary",
             size=8,
@@ -434,7 +447,7 @@ class SubjectivePagesMixin:
         self.subjective_detail_recall_btn.pack(side="right")
         tk.Label(
             actions,
-            text="双击列表也可开始",
+            text=tr('双击列表也可开始'),
             bg=T.HEADER_BG,
             fg=T.MUTED,
             font=T.font(self, 8),
@@ -473,13 +486,12 @@ class SubjectivePagesMixin:
     def _show_subjective_detail(self, item: dict | None) -> None:
         if item is None:
             self._subjective_detail_qkey = None
-            self.subjective_detail_status.configure(text="未选择卡片", fg=T.MUTED)
+            self.subjective_detail_status.configure(text=tr('未选择卡片'), fg=T.MUTED)
             self.subjective_detail_due.configure(text="")
-            self.subjective_detail_title.configure(text="选择左侧卡片查看参考答案")
-            self.subjective_detail_meta.configure(text="单击查看 · 双击从该卡开始回忆自评")
+            self.subjective_detail_title.configure(text=tr('选择左侧卡片查看参考答案'))
+            self.subjective_detail_meta.configure(text=tr('单击查看 · 双击从该卡开始回忆自评'))
             self._set_subjective_answer_text(
-                "点击左侧任意一张卡片，这里会完整显示题干和参考答案。\n\n"
-                "A 浏览不记录进度；B 回忆用「不会 / 模糊 / 掌握」自评；C 只练待巩固卡片。"
+                tr('点击左侧任意一张卡片，这里会完整显示题干和参考答案。\n\nA 浏览不记录进度；B 回忆用「不会 / 模糊 / 掌握」自评；C 只练待巩固卡片。')
             )
             self.subjective_detail_recall_btn.configure(state="disabled")
             self.subjective_detail_browse_btn.configure(state="disabled")
@@ -501,10 +513,10 @@ class SubjectivePagesMixin:
         )
         if progress.get("review_count") or progress.get("needs_work"):
             self.subjective_detail_due.configure(
-                text=f"下次复习：{due_display(progress, cram=cram)}"
+                text=tr('下次复习：{0}', due_display(progress, cram=cram))
             )
         else:
-            self.subjective_detail_due.configure(text="尚未学习")
+            self.subjective_detail_due.configure(text=tr('尚未学习'))
 
         meta_parts: list[str] = []
         if item.get("bank_name"):
@@ -513,9 +525,9 @@ class SubjectivePagesMixin:
             meta_parts.append(str(item["chapter"]))
         if progress.get("review_count"):
             rating = _rating_label(progress.get("last_rating"))
-            text = f"已复习 {int(progress.get('review_count') or 0)} 次"
+            text = tr('已复习 {0} 次', int(progress.get('review_count') or 0))
             if rating:
-                text += f" · 上次：{rating}"
+                text += tr(' · 上次：{0}', rating)
             meta_parts.append(text)
         self.subjective_detail_title.configure(text=str(item.get("stem") or ""))
         self.subjective_detail_meta.configure(text="  ·  ".join(meta_parts))
@@ -524,8 +536,7 @@ class SubjectivePagesMixin:
             answer_text = reference
         else:
             answer_text = (
-                "原文未提供参考答案。\n\n"
-                "这是一张无答案卡片；可点击上方“编辑题库…”补充参考答案，仍然可以在 A / B / C 中使用。"
+                tr('原文未提供参考答案。\n\n这是一张无答案卡片；可点击上方“编辑题库…”补充参考答案，仍然可以在 A / B / C 中使用。')
             )
         self._set_subjective_answer_text(answer_text)
         self.subjective_detail_recall_btn.configure(state="normal")
@@ -552,18 +563,18 @@ class SubjectivePagesMixin:
             return
         bank_name = self.subjective_bank_var.get().strip()
         questions = self._all_reference_questions()
-        if bank_name not in ("", "全部题库"):
+        if bank_name not in ("", tr('全部题库')):
             questions = [q for q in questions if str(q.get("bank_name") or "") == bank_name]
         chapters: list[str] = []
         for question in questions:
             chapter = str(question.get("chapter") or "").strip()
             if chapter and chapter not in chapters:
                 chapters.append(chapter)
-        values = [ALL_CHAPTERS, *chapters]
+        values = [tr(ALL_CHAPTERS), *chapters]
         try:
             self.subjective_chapter_combo.configure(values=values)
             if self.subjective_chapter_var.get() not in values:
-                self.subjective_chapter_var.set(ALL_CHAPTERS)
+                self.subjective_chapter_var.set(tr(ALL_CHAPTERS))
         except Exception:
             pass
 
@@ -573,8 +584,8 @@ class SubjectivePagesMixin:
         moment = now or _dt.datetime.now()
         cram = bool(self.settings.subjective_cram)
         bank_name = self.subjective_bank_var.get().strip()
-        bank_filter = None if bank_name in ("", "全部题库") else bank_name
-        type_filter = SUBJECTIVE_TYPE_FILTERS.get(self.subjective_type_var.get(), None)
+        bank_filter = None if bank_name in ("", tr('全部题库')) else bank_name
+        type_filter = _subjective_type_value(self.subjective_type_var.get())
         try:
             progress = self.subjective_deck.all_progress()
         except Exception:
@@ -589,7 +600,7 @@ class SubjectivePagesMixin:
             cram=cram,
         )
         chapter = self.subjective_chapter_var.get().strip()
-        if chapter and chapter != ALL_CHAPTERS:
+        if chapter and chapter != tr(ALL_CHAPTERS):
             base = [
                 item for item in base if str(item.get("chapter") or "").strip() == chapter
             ]
@@ -626,9 +637,9 @@ class SubjectivePagesMixin:
         else:
             counts = {}
         for scope, button in self.subjective_tab_buttons.items():
-            text = labels[scope]
+            text = tr(labels[scope])
             if stats and scope == SCOPE_DUE and cram:
-                text = "今日到期（冲刺=全部）"
+                text = tr('今日到期（冲刺=全部）')
             if stats:
                 text = f"{text} {counts.get(scope, 0)}"
             active = scope == self._subjective_scope
@@ -647,16 +658,17 @@ class SubjectivePagesMixin:
 
     def _refresh_subjective_page(self) -> None:
         self._reload_library()
-        bank_names = ["全部题库"]
+        bank_names = [tr('全部题库')]
         for bank in self.banks:
             if bank.name not in bank_names:
                 bank_names.append(bank.name)
         self.subjective_bank_combo.configure(values=bank_names)
         if self.subjective_bank_var.get() not in bank_names:
-            self.subjective_bank_var.set("全部题库")
-        self.subjective_type_combo.configure(values=list(SUBJECTIVE_TYPE_FILTERS.keys()))
-        if self.subjective_type_var.get() not in SUBJECTIVE_TYPE_FILTERS:
-            self.subjective_type_var.set("全部对照题")
+            self.subjective_bank_var.set(tr('全部题库'))
+        type_labels = _subjective_type_labels()
+        self.subjective_type_combo.configure(values=type_labels)
+        if self.subjective_type_var.get() not in type_labels:
+            self.subjective_type_var.set(tr('全部对照题'))
         self._refresh_subjective_chapters()
         self._refresh_subjective_deck()
 
@@ -705,14 +717,11 @@ class SubjectivePagesMixin:
         self._update_subjective_tabs(stats)
         if cram:
             stats_text = (
-                f"共 {stats['total']} 张 · 待巩固 {stats['needs_work']} · 新卡 {stats['new']}"
-                " · 冲刺模式（忽略到期日）"
+                tr('共 {0} 张 · 待巩固 {1} · 新卡 {2} · 冲刺模式（忽略到期日）', stats['total'], stats['needs_work'], stats['new'])
             )
         else:
             stats_text = (
-                f"共 {stats['total']} 张 · 待巩固 {stats['needs_work']}"
-                f" · 今日到期 {stats['due']} · 新卡 {stats['new']}"
-                f" · 间隔 {format_intervals(self.settings.subjective_intervals)} 天"
+                tr('共 {0} 张 · 待巩固 {1} · 今日到期 {2} · 新卡 {3} · 间隔 {4} 天', stats['total'], stats['needs_work'], stats['due'], stats['new'], format_intervals(self.settings.subjective_intervals))
             )
         self.subjective_stats_label.configure(text=stats_text)
         if selected_key and selected_key in tree.get_children():
@@ -753,12 +762,12 @@ class SubjectivePagesMixin:
         if not items:
             if mode == "review":
                 dialogs.show_info(
-                    "待巩固里还没有卡片",
-                    "先在 B 回忆自评中把“不会”或“模糊”的卡片标出来，它们会进入待巩固。",
+                    tr('待巩固里还没有卡片'),
+                    tr('先在 B 回忆自评中把“不会”或“模糊”的卡片标出来，它们会进入待巩固。'),
                     parent=self,
                 )
             else:
-                dialogs.show_info("提示", "当前筛选条件下没有可学习的卡片。", parent=self)
+                dialogs.show_info(tr('提示'), tr('当前筛选条件下没有可学习的卡片。'), parent=self)
             return
         self._open_subjective_window(mode, items)
 
@@ -783,7 +792,7 @@ class SubjectivePagesMixin:
             try:
                 if existing.winfo_exists():
                     dialogs.show_info(
-                        "提示", "已有一个主观题窗口正在运行，请先完成或关闭它。", parent=self
+                        tr('提示'), tr('已有一个主观题窗口正在运行，请先完成或关闭它。'), parent=self
                     )
                     existing.lift()
                     return
@@ -825,7 +834,7 @@ class SubjectivePagesMixin:
                 if candidate.exists():
                     return candidate
         bank_name = self.subjective_bank_var.get().strip()
-        if bank_name not in ("", "全部题库"):
+        if bank_name not in ("", tr('全部题库')):
             for bank in self.banks:
                 if bank.name == bank_name:
                     return bank.path
@@ -837,9 +846,8 @@ class SubjectivePagesMixin:
         target = self._subjective_edit_target()
         if target is None:
             dialogs.show_info(
-                "请选择题库",
-                "请先在左上角“题库”下拉框选择一个题库，或在列表中选中一张卡片，"
-                "再点击“编辑题库…”。",
+                tr('请选择题库'),
+                tr('请先在左上角“题库”下拉框选择一个题库，或在列表中选中一张卡片，再点击“编辑题库…”。'),
                 parent=self,
             )
             return
@@ -848,7 +856,7 @@ class SubjectivePagesMixin:
         try:
             session = session_from_bank_file(target)
         except Exception as exc:
-            dialogs.show_error("无法编辑题库", f"无法读取题库文件：\n{exc}", parent=self)
+            dialogs.show_error(tr('无法编辑题库'), tr('无法读取题库文件：\n{0}', exc), parent=self)
             return
         self.session = session
         self.current_index = -1
@@ -869,7 +877,7 @@ class SubjectivePagesMixin:
         )
         self._select_question(first_reference, reset_filters=True)
         self._set_status(
-            f"正在编辑本地题库 {target.name} · 修改后点击右上角“保存为 JSON…”覆盖原文件即可生效"
+            tr('正在编辑本地题库 {0} · 修改后点击右上角“保存为 JSON…”覆盖原文件即可生效', target.name)
         )
 
     # ------------------------------------------------------------------
@@ -896,19 +904,20 @@ class SubjectivePagesMixin:
             return
         items = list(getattr(self, "_subjective_items", []))
         if not items:
-            dialogs.show_info("提示", "当前列表没有可导出的卡片。", parent=self)
+            dialogs.show_info(tr('提示'), tr('当前列表没有可导出的卡片。'), parent=self)
             return
         label, extension, pattern = EXPORT_FORMATS[fmt]
+        label = tr(label)
         bank_name = self.subjective_bank_var.get().strip()
-        title = "主观题卡片" if bank_name in ("", "全部题库") else f"{bank_name} · 主观题卡片"
+        title = tr('主观题卡片') if bank_name in ("", tr('全部题库')) else tr('{0} · 主观题卡片', bank_name)
         default_name = safe_filename(title) + extension
-        path = filedialog.asksaveasfilename(
-            parent=self,
-            title=f"导出主观题卡片（{label}）",
+        path = dialogs.ask_save_file(
+            self,
+            tr('导出主观题卡片（{0}）', label),
             initialdir=str(Path.home() / "Desktop"),
             initialfile=default_name,
             defaultextension=extension,
-            filetypes=[(pattern, f"*{extension}"), ("所有文件", "*.*")],
+            filetypes=[(tr(pattern), f"*{extension}"), (tr('所有文件'), "*.*")],
         )
         if not path:
             return
@@ -918,11 +927,11 @@ class SubjectivePagesMixin:
         try:
             saved = write_export(items, target, fmt=fmt, title=title)
         except OSError as exc:
-            dialogs.show_error("导出失败", f"无法写入文件：\n{exc}", parent=self)
+            dialogs.show_error(tr('导出失败'), tr('无法写入文件：\n{0}', exc), parent=self)
             return
-        extra = "\n\nHTML 文件可直接在浏览器中打印或另存为 PDF。" if fmt == "html" else ""
+        extra = tr('\n\nHTML 文件可直接在浏览器中打印或另存为 PDF。') if fmt == "html" else ""
         dialogs.show_info(
-            "导出成功",
-            f"已导出 {len(items)} 张卡片（{label}）：\n{saved}{extra}",
+            tr('导出成功'),
+            tr('已导出 {0} 张卡片（{1}）：\n{2}{3}', len(items), label, saved, extra),
             parent=self,
         )

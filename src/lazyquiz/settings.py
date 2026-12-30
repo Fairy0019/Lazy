@@ -25,6 +25,11 @@ class AppSettings:
     exam_count: int = 20
     exam_minutes: int = 0
     theme_mode: str = "light"  # "light" or "dark"
+    # UI language: "zh-Hans" (简体中文) / "zh-Hant" (繁體中文) / "en" (English)
+    language: str = "zh-Hans"
+    # Global UI font: "system" (Microsoft YaHei UI) / "pixel" (Fusion Pixel) /
+    # "opencode" (Inter, the OpenCode UI font).
+    font_family: str = "system"
     # UI font scale: 0.9 (小) / 1.0 (标准) / 1.1 (大) / 1.2 (特大)
     font_scale: float = 1.0
     # Subjective / reference-card spaced revisit intervals (days).
@@ -81,6 +86,10 @@ class AppSettings:
             settings.ai_backend = "local"
         if settings.theme_mode not in ("light", "dark"):
             settings.theme_mode = "light"
+        if settings.language not in ("zh-Hans", "zh-Hant", "en"):
+            settings.language = "zh-Hans"
+        if settings.font_family not in ("system", "pixel", "opencode"):
+            settings.font_family = "system"
         return settings
 
     @classmethod
