@@ -109,7 +109,9 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert tuple(app.home_bank_tree["columns"]) == ("name", "subject", "objective", "reference")
         home_row = app.home_bank_tree.item(app.home_bank_tree.get_children()[0], "values")
         assert home_row[-2:] == ("2 道", "0 张")
-        assert "客观 2 道" in app.home_current_label.cget("text")
+        assert app.home_objective_value.cget("text") == "2 道"
+        assert app.home_reference_value.cget("text") == "0 张"
+        assert app.home_current_subject_label.cget("text") == "科目：未分类"
         app.practice_count_var.set("2")
         app._home_start_mode("quick")
         app.update()
