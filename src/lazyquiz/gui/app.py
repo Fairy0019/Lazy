@@ -79,17 +79,7 @@ def _type_filter_value(label: object) -> str | None:
 
 
 def _enable_dpi_awareness() -> None:
-    if sys.platform != "win32":
-        return
-    try:
-        import ctypes
-
-        try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(1)
-        except Exception:
-            ctypes.windll.user32.SetProcessDPIAware()
-    except Exception:
-        return
+    T.enable_dpi_awareness()
 
 
 def _short(text: str, limit: int = 46) -> str:
@@ -119,11 +109,16 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         data_dir: str | Path | None = None,
         initial_page: str | None = None,
     ) -> None:
-        _enable_dpi_awareness()
+        T.enable_dpi_awareness()
         super().__init__()
-        self.scale = max(1.0, self.winfo_fpixels("1i") / 96.0)
         try:
-            self.tk.call("tk", "scaling", self.winfo_fpixels("1i") / 72.0)
+            self.update_idletasks()
+        except Exception:
+            pass
+        self.scale = T.monitor_scale(self)
+        T.set_ui_scale(self.scale)
+        try:
+            self.tk.call("tk", "scaling", self.scale * 96.0 / 72.0)
         except Exception:
             pass
         # Local data services ------------------------------------------
@@ -168,6 +163,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self._smoke_test = smoke_test
         self.pages: dict[str, tk.Frame] = {}
         self.current_page = "home"
+        self._dpi_job: str | None = None
+        self._dpi_guard = False
 
         # Window -----------------------------------------------------------
         self.title(tr("LazyQuiz · 离线题库与刷题助手"))
@@ -206,6 +203,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             self.after(150, lambda: self.open_path(target))
         if smoke_test:
             self.after(400, self._smoke_tick)
+        self._schedule_dpi_watch()
 
     # -- small helpers -----------------------------------------------------
 
@@ -216,7 +214,86 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         return T.pick_font_family(self)
 
     def _font(self, size: int = 10, *styles: str) -> tuple:
-        return (self.family, T.scaled_size(size), *styles)
+        return T.font(self, size, *styles)
+
+    # -- monitor DPI changes ------------------------------------------------
+
+    def _schedule_dpi_watch(self) -> None:
+        if self._dpi_job is not None:
+            try:
+                self.after_cancel(self._dpi_job)
+            except Exception:
+                pass
+        try:
+            self._dpi_job = self.after(700, self._poll_monitor_dpi)
+        except Exception:
+            self._dpi_job = None
+
+    def _poll_monitor_dpi(self) -> None:
+        self._dpi_job = None
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        dpi = T.dpi_for_window(self)
+        if dpi and not self._dpi_guard:
+            target = max(1.0, dpi / 96.0)
+            current = T.ui_scale(self)
+            if abs(target - current) > 0.01:
+                self._apply_monitor_dpi(dpi)
+        self._schedule_dpi_watch()
+
+    def destroy(self) -> None:
+        job = getattr(self, "_dpi_job", None)
+        self._dpi_job = None
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except Exception:
+                pass
+        super().destroy()
+        T.set_ui_scale(None)
+
+    def _apply_monitor_dpi(self, dpi: int) -> None:
+        """Rescale layout and rebuild the UI after moving to another monitor."""
+
+        if self._scanning:
+            return
+        for attr in ("_study_window", "_subjective_window"):
+            window = getattr(self, attr, None)
+            try:
+                if window is not None and window.winfo_exists():
+                    return
+            except Exception:
+                pass
+        old_scale = T.ui_scale(self)
+        new_scale = max(1.0, float(dpi) / 96.0)
+        if abs(new_scale - old_scale) <= 0.01:
+            return
+        self._dpi_guard = True
+        try:
+            width = max(1, self.winfo_width())
+            height = max(1, self.winfo_height())
+            x = self.winfo_rootx()
+            y = self.winfo_rooty()
+            ratio = new_scale / old_scale
+            T.set_ui_scale(new_scale)
+            self.scale = new_scale
+            try:
+                self.tk.call("tk", "scaling", dpi / 72.0)
+            except Exception:
+                pass
+            new_width = max(self._px(640), int(round(width * ratio)))
+            new_height = max(self._px(480), int(round(height * ratio)))
+            self._rebuild_ui_for_theme()
+            try:
+                self.geometry(f"{new_width}x{new_height}+{x}+{y}")
+                self.minsize(min(self._px(1040), new_width), min(self._px(660), new_height))
+            except Exception:
+                pass
+        finally:
+            self._dpi_guard = False
 
     # -- style -------------------------------------------------------------
 

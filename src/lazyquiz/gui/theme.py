@@ -91,6 +91,29 @@ _theme_name = "light"
 _font_scale = 1.0
 _font_family = "system"
 _fonts_loaded: set[str] = set()
+_ui_scale_override: float | None = None
+
+# Bundled font files per UI font choice.  "opencode" ships two static faces
+# (Regular/Bold) of the hybrid Inter + Noto Sans SC font so Tk/GDI picks a
+# real bold face and Chinese glyphs never fall back to a thin serif font.
+BUNDLED_FONT_FILES: dict[str, tuple[str, ...]] = {
+    "pixel": ("fusion-pixel.ttf",),
+    "opencode": ("InterHybrid-Regular.ttf", "InterHybrid-Bold.ttf"),
+}
+PIXEL_FONT_FAMILIES: tuple[str, ...] = (
+    "Fusion Pixel 12px",
+    "Fusion Pixel 12px Prop zh_hans",
+    "Fusion Pixel",
+    "Fusion Pixel 12px Proportional SC",
+    "Fusion Pixel 12px Proportional TC",
+)
+INTER_FONT_FAMILIES: tuple[str, ...] = (
+    "Inter Hybrid",
+    "Inter",
+    "Inter Variable",
+    "InterVariable",
+)
+INTER_SIZE_FACTOR = 1.08
 
 # Static declarations so linters/type-checkers see the names; at runtime the
 # values are overwritten by ``globals().update(...)`` below and in apply_theme.
@@ -151,43 +174,47 @@ def get_font_family() -> str:
     return _font_family
 
 
-def bundled_font_path(kind: str) -> Path | None:
-    """Locate a bundled TTF in ``assets/fonts`` (source tree or frozen app)."""
+def bundled_font_paths(kind: str) -> list[Path]:
+    """Locate all bundled TTFs for ``kind`` in ``assets/fonts``."""
 
     from ..storage import app_base_dir, resource_dir
 
-    names = {
-        "pixel": ("fusion-pixel.ttf",),
-        "opencode": ("InterVariable.ttf",),
-    }.get(kind, ())
+    names = BUNDLED_FONT_FILES.get(kind, ())
+    if not names:
+        return []
     roots = (
         resource_dir() / "assets" / "fonts",
         app_base_dir() / "assets" / "fonts",
         Path(__file__).resolve().parents[3] / "assets" / "fonts",
     )
     for root in roots:
-        for name in names:
-            candidate = root / name
-            if candidate.exists():
-                return candidate
-    return None
+        paths = [root / name for name in names if (root / name).exists()]
+        if len(paths) == len(names):
+            return paths
+    return []
+
+
+def bundled_font_path(kind: str) -> Path | None:
+    """Return the primary bundled TTF for ``kind`` (for diagnostics/tests)."""
+
+    paths = bundled_font_paths(kind)
+    return paths[0] if paths else None
 
 
 def _load_bundled_font(kind: str) -> None:
-    """Register a bundled font for this process only (no system install)."""
+    """Register bundled fonts for this process only (no system install)."""
 
     if kind in _fonts_loaded:
         return
     _fonts_loaded.add(kind)
-    path = bundled_font_path(kind)
-    if path is None:
-        return
-    if sys.platform != "win32":
+    paths = bundled_font_paths(kind)
+    if not paths or sys.platform != "win32":
         return
     try:
         import ctypes
 
-        ctypes.windll.gdi32.AddFontResourceExW(str(path), 0x10, 0)  # FR_PRIVATE
+        for path in paths:
+            ctypes.windll.gdi32.AddFontResourceExW(str(path), 0x10, 0)  # FR_PRIVATE
     except Exception:
         pass
 
@@ -229,7 +256,24 @@ def mode_icon_colors() -> dict[str, tuple[str, str]]:
     }
 
 
+def set_ui_scale(value: object) -> float | None:
+    """Pin the layout scale (monitor DPI / 96); ``None`` restores auto-detect."""
+
+    global _ui_scale_override
+    if value is None:
+        _ui_scale_override = None
+        return None
+    try:
+        scale = float(value)
+    except (TypeError, ValueError):
+        scale = 1.0
+    _ui_scale_override = max(1.0, scale)
+    return _ui_scale_override
+
+
 def ui_scale(widget: tk.Misc) -> float:
+    if _ui_scale_override is not None:
+        return _ui_scale_override
     try:
         return max(1.0, widget.winfo_fpixels("1i") / 96.0)
     except Exception:
@@ -238,6 +282,43 @@ def ui_scale(widget: tk.Misc) -> float:
 
 def px(widget: tk.Misc, value: float) -> int:
     return int(round(value * ui_scale(widget)))
+
+
+def dpi_for_window(widget: tk.Misc) -> int | None:
+    """Return the effective DPI of the monitor hosting ``widget`` (Windows)."""
+
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        get_dpi = getattr(user32, "GetDpiForWindow", None)
+        if get_dpi is None:
+            return None
+        hwnd = int(widget.winfo_id())
+        try:
+            root = int(user32.GetAncestor(hwnd, 2) or 0)  # GA_ROOT
+            if root:
+                hwnd = root
+        except Exception:
+            pass
+        dpi = int(get_dpi(hwnd))
+        return dpi if dpi > 0 else None
+    except Exception:
+        return None
+
+
+def monitor_scale(widget: tk.Misc) -> float:
+    """Layout scale for the monitor hosting ``widget`` (at least 1.0)."""
+
+    dpi = dpi_for_window(widget)
+    if dpi:
+        return max(1.0, dpi / 96.0)
+    try:
+        return max(1.0, widget.winfo_fpixels("1i") / 96.0)
+    except Exception:
+        return 1.0
 
 
 def pick_font_family(widget: tk.Misc) -> str:
@@ -252,11 +333,7 @@ def pick_font_family(widget: tk.Misc) -> str:
             families = set(tkfont.families(widget))
         except Exception:
             families = set()
-        for candidate in (
-            "Fusion Pixel",
-            "Fusion Pixel 12px Proportional SC",
-            "Fusion Pixel 12px Proportional TC",
-        ):
+        for candidate in PIXEL_FONT_FAMILIES:
             if candidate in families:
                 return candidate
     elif preferred == "opencode":
@@ -265,7 +342,7 @@ def pick_font_family(widget: tk.Misc) -> str:
             families = set(tkfont.families(widget))
         except Exception:
             families = set()
-        for candidate in ("Inter", "Inter Variable", "InterVariable"):
+        for candidate in INTER_FONT_FAMILIES:
             if candidate in families:
                 return candidate
     for candidate in ("Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC"):
@@ -277,8 +354,35 @@ def pick_font_family(widget: tk.Misc) -> str:
         return "TkDefaultFont"
 
 
+def pixel_font_size(widget: tk.Misc, size: float) -> int:
+    """Snap pixel-font text to exact 12px-grid sizes (1x / 2x / 3x).
+
+    Tk negative font sizes mean device pixels, so the 12px pixel font is drawn
+    on its native grid instead of being blurred by fractional point scaling.
+    """
+
+    target = float(size) * _font_scale * 96.0 / 72.0 * ui_scale(widget)
+    if target < 14.0:
+        return 12
+    if target < 28.0:
+        return 24
+    return 36
+
+
 def font(widget: tk.Misc, size: int = 10, *styles: str) -> tuple:
-    return (pick_font_family(widget), scaled_size(size), *styles)
+    family = pick_font_family(widget)
+    if family in PIXEL_FONT_FAMILIES:
+        # Fusion Pixel has no bold face: GDI synthetic bold smears/erases
+        # strokes at 12px, so never request bold for the pixel font.
+        clean_styles = tuple(style for style in styles if style not in ("bold", "normal"))
+        return (family, -pixel_font_size(widget, size), *clean_styles)
+    if family in INTER_FONT_FAMILIES:
+        return (
+            family,
+            max(7, int(round(float(size) * _font_scale * INTER_SIZE_FACTOR))),
+            *styles,
+        )
+    return (family, scaled_size(size), *styles)
 
 
 _CJK_RE = re.compile(r"[\u3400-\u9fff]")
@@ -1231,16 +1335,34 @@ def apply_icon(window: tk.Misc) -> None:
 
 
 def enable_dpi_awareness() -> None:
-    import sys
+    """Enable Per-Monitor V2 DPI awareness before Tk creates any window.
+
+    System DPI awareness lets Windows bitmap-stretch the app on a monitor with
+    a different scale factor, which blurs text and creates ClearType colour
+    fringes.  Per-Monitor V2 keeps text at native pixels; the app watches for
+    monitor DPI changes and rebuilds its layout at the new scale.
+    """
 
     if sys.platform != "win32":
         return
     try:
         import ctypes
 
+        user32 = ctypes.windll.user32
+        try:
+            set_context = getattr(user32, "SetProcessDpiAwarenessContext", None)
+            if set_context is not None and set_context(ctypes.c_void_p(-4)):
+                return  # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+        except Exception:
+            pass
+        try:
+            if ctypes.windll.shcore.SetProcessDpiAwareness(2) == 0:
+                return  # PROCESS_PER_MONITOR_DPI_AWARE
+        except Exception:
+            pass
         try:
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
-            ctypes.windll.user32.SetProcessDPIAware()
+            user32.SetProcessDPIAware()
     except Exception:
         return

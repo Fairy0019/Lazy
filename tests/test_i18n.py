@@ -179,13 +179,48 @@ def test_theme_font_family_setting_and_bundled_files():
         assert theme.FONT_FAMILIES == ("system", "pixel", "opencode")
 
         pixel = theme.bundled_font_path("pixel")
-        inter = theme.bundled_font_path("opencode")
+        inter_paths = theme.bundled_font_paths("opencode")
         assert pixel is not None and pixel.name == "fusion-pixel.ttf"
-        assert inter is not None and inter.name == "InterVariable.ttf"
+        assert [path.name for path in inter_paths] == [
+            "InterHybrid-Regular.ttf",
+            "InterHybrid-Bold.ttf",
+        ]
         assert pixel.stat().st_size > 100_000
-        assert inter.stat().st_size > 100_000
+        assert all(path.stat().st_size > 100_000 for path in inter_paths)
     finally:
         theme.set_font_family(previous)
+
+
+def test_pixel_font_uses_native_pixel_sizes_and_no_synthetic_bold(monkeypatch):
+    from lazyquiz.gui import theme
+
+    previous_family = theme.get_font_family()
+    previous_scale = theme.get_font_scale()
+    previous_ui = theme._ui_scale_override
+    try:
+        theme.set_font_family("pixel")
+        theme.set_font_scale(1.0)
+        theme.set_ui_scale(1.0)
+        monkeypatch.setattr(theme, "pick_font_family", lambda _widget: "Fusion Pixel 12px")
+        assert theme.font(None, 9, "bold") == ("Fusion Pixel 12px", -12)
+        assert theme.font(None, 10) == ("Fusion Pixel 12px", -12)
+        assert theme.font(None, 11, "bold") == ("Fusion Pixel 12px", -24)
+        assert theme.font(None, 15) == ("Fusion Pixel 12px", -24)
+        theme.set_ui_scale(1.25)
+        assert theme.font(None, 9) == ("Fusion Pixel 12px", -24)
+        theme.set_ui_scale(2.0)
+        assert theme.font(None, 9) == ("Fusion Pixel 12px", -24)
+        assert theme.font(None, 12) == ("Fusion Pixel 12px", -36)
+
+        theme.set_font_family("opencode")
+        theme.set_ui_scale(1.0)
+        monkeypatch.setattr(theme, "pick_font_family", lambda _widget: "Inter Hybrid")
+        assert theme.font(None, 10) == ("Inter Hybrid", 11)
+        assert theme.font(None, 10, "bold") == ("Inter Hybrid", 11, "bold")
+    finally:
+        theme.set_font_family(previous_family)
+        theme.set_font_scale(previous_scale)
+        theme.set_ui_scale(previous_ui)
 
 
 def test_library_update_subject(tmp_path: Path):

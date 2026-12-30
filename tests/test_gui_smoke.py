@@ -460,6 +460,24 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert chosen is None
         assert seen.get("opened") is True and seen.get("no_button_focus") is True
 
+        # Simulated monitor DPI change rebuilds the layout in place.
+        from lazyquiz.gui import theme as gui_theme
+
+        if app._dpi_job:
+            app.after_cancel(app._dpi_job)
+            app._dpi_job = None
+        real_dpi = gui_theme.dpi_for_window(app) or 96
+        other_dpi = real_dpi + 48
+        app._apply_monitor_dpi(other_dpi)
+        app.update()
+        assert abs(app.scale - other_dpi / 96.0) < 0.02
+        assert abs(gui_theme.ui_scale(app) - other_dpi / 96.0) < 0.02
+        assert app.current_page == "settings"
+        app._apply_monitor_dpi(real_dpi)
+        app.update()
+        assert abs(app.scale - max(1.0, real_dpi / 96.0)) < 0.02
+        assert app.page_title_label.cget("text") == "设置"
+
         # Export current list via the real handler (save dialog mocked).
         app.show_page("subjective")
         app.update()

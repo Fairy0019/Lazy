@@ -2,6 +2,22 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.0.1] - 2026-12-30
+
+### Fixed
+
+- **字体切换差异不明显、像素字体 / Inter 发糊、缺笔画与 ClearType 彩边**：
+  - **像素字体升级到最新 Fusion Pixel 12px**（2026.11 版，合并 Fontsource 12px proportional SC 全部字符子集），字形覆盖 3.6 万字符；修复旧 2022 版部分汉字笔画不完整（如“系”等）。
+  - **像素字体不再请求合成粗体**：Fusion Pixel 没有粗体字重，过去中文 / 英文标题使用 `bold` 会被 GDI 伪加粗，导致笔画糊、缺笔画；现改用 12px 整数像素网格尺寸（Tk 负字号，正文 12px / 标题 24px / 特大 36px）表现层级，三档字号在 100% / 125% / 150% DPI 下均按物理像素对齐，不再因小数缩放发糊。
+  - **OpenCode 同款字体改为静态混合字体 `Inter Hybrid`（Regular + Bold）**：西文 / 数字 / 符号用 Inter 500 Medium 与 700 Bold（OpenCode 界面同款），中文用 Noto Sans SC 500 Medium / 700 Bold 合并并子集化（GB2312 + 全部界面字符）；不再使用可变字体，也不再因缺少中文字形而回退到细宋体；Tk 可匹配真实粗体字重，中文笔画完整清晰；字号略增 8% 更接近系统默认视觉大小且辨识度更高。
+  - **Windows Per-Monitor V2 DPI 感知**：进程 DPI 感知从 System 升级为 Per-Monitor V2，并监听窗口所在显示器的 DPI；主窗口跨到不同缩放比例的显示器时自动更新 `tk scaling`、布局缩放并重建界面（保留审校中的题库草稿），避免 Windows 位图拉伸造成的外接屏 / 高分屏模糊与彩边。
+  - 字体资源随包更新：`assets/fonts/fusion-pixel.ttf`（6.4MB，最新版）、`InterHybrid-Regular.ttf` / `InterHybrid-Bold.ttf`（各约 2.6MB），附 `Inter-OFL.txt`、`NotoSansSC-OFL.txt`、`Fusion-Pixel-OFL.txt`；移除旧 `InterVariable.ttf`。
+  - 版本号统一更新到 **1.0.1**，发布包 `LazyQuiz-v1.0.1-windows-x64.zip`。
+
+### Tests
+
+- 新增像素字体像素尺寸 / 禁用合成粗体 / Inter 字号补偿单元测试；核心测试 **213 passed, 2 skipped**；可选 GUI 集成测试通过；`ruff check src tests scripts` 通过；人工截图检查三套字体在中文 / English / 繁體中文下的对比与布局，以及模拟 DPI 切换（1120×760 ↔ 1400×950）重建。
+
 ## [1.0.0] - 2026-12-30
 
 **首个正式版（First stable release）**。在 0.9.x 全部功能基础上补齐导入审校收尾、科目管理、全局字体与多语言，并完整替换系统文件对话框。

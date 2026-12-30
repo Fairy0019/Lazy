@@ -11,7 +11,7 @@ from .diagnostics import Issue
 from .i18n import tr
 
 SCHEMA_VERSION = "1.0"
-GENERATOR = "lazyquiz 1.0.0"
+GENERATOR = "lazyquiz 1.0.1"
 OBJECTIVE_TYPES = ("single", "multiple", "judge")
 # Reference-answer cards: no automatic grading; show / recall / self-assess.
 # "reference" is the generic catch-all for future direct-compare types
