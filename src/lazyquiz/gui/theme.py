@@ -364,13 +364,15 @@ def pixel_font_size(widget: tk.Misc, size: float) -> int:
     ui = ui_scale(widget)
     scale = _font_scale
     if scale >= 1.15:
-        # Extra large: render all pixel-font body text on the 2x grid too, so
-        # thin 1px strokes (and their ClearType colour fringes) are avoided.
-        logical = float(size) * ui
-        return 36 if logical >= 17.0 else 24
+        # Extra large: body / section text on the 2x grid (thicker 2px pixel
+        # strokes avoid thin-stroke ClearType fringes); brand + page titles 3x.
+        return 36 if float(size) >= 15.0 else 24
+    if scale >= 1.05:
+        # Large: most text (including 9-10pt body and buttons) moves to the 2x
+        # grid, clearly larger than Standard; only tiny 8pt hints stay 1x.
+        return 12 if float(size) < 8.5 else 24
     target = float(size) * scale * 96.0 / 72.0 * ui
-    threshold = 14.0 if scale <= 1.05 else 15.0
-    if target < threshold:
+    if target < 14.0:
         return 12
     if target < 30.0:
         return 24

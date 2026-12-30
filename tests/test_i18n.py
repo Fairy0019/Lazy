@@ -212,14 +212,20 @@ def test_pixel_font_uses_native_pixel_sizes_and_no_synthetic_bold(monkeypatch):
         assert theme.font(None, 9) == ("Fusion Pixel 12px", -24)
         assert theme.font(None, 12) == ("Fusion Pixel 12px", -36)
 
-        # Large keeps 10pt labels on the crisp 12px grid; Extra large moves
-        # body text to the 2x (24px) grid to avoid thin-stroke fringing.
+        # Large moves body/buttons to the 2x (24px) grid, clearly different
+        # from Standard; tiny 8pt hints stay 1x.
         theme.set_ui_scale(1.0)
         theme.set_font_scale(1.1)
-        assert theme.font(None, 10) == ("Fusion Pixel 12px", -12)
-        assert theme.font(None, 11) == ("Fusion Pixel 12px", -24)
-        theme.set_font_scale(1.2)
+        assert theme.font(None, 8) == ("Fusion Pixel 12px", -12)
         assert theme.font(None, 9) == ("Fusion Pixel 12px", -24)
+        assert theme.font(None, 10) == ("Fusion Pixel 12px", -24)
+        assert theme.font(None, 11) == ("Fusion Pixel 12px", -24)
+        assert theme.font(None, 18, "bold") == ("Fusion Pixel 12px", -24)
+        # Extra large: 2x body, 3x brand / page titles (15pt+).
+        theme.set_font_scale(1.2)
+        assert theme.font(None, 8) == ("Fusion Pixel 12px", -24)
+        assert theme.font(None, 9) == ("Fusion Pixel 12px", -24)
+        assert theme.font(None, 15, "bold") == ("Fusion Pixel 12px", -36)
         assert theme.font(None, 18, "bold") == ("Fusion Pixel 12px", -36)
         theme.set_font_scale(1.0)
 

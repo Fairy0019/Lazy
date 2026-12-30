@@ -8,7 +8,7 @@ Usage (from the repository root, inside the venv that has ``.[ocr,build]``)::
 
 Output:
     dist/LazyQuiz/LazyQuiz.exe        (windowed app, onedir)
-    dist/LazyQuiz-v1.0.2-windows-x64.zip
+    dist/LazyQuiz-v1.0.3-windows-x64.zip
 """
 
 from __future__ import annotations
