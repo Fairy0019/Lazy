@@ -1,27 +1,120 @@
-"""Shared palette and small UI helpers for all Tk windows."""
+"""Shared light/dark palettes and small UI helpers.
+
+Color tokens are module-level globals updated by :func:`apply_theme`.  GUI
+modules must reference them through the module (``T.BG``) instead of importing
+the values, so switching themes at runtime changes every new widget.
+"""
 
 from __future__ import annotations
 
 import tkinter as tk
 from tkinter import font as tkfont
 
-BG = "#f4f6fa"
-SURFACE = "#ffffff"
-BORDER = "#e2e8f0"
-TEXT = "#111827"
-MUTED = "#6b7280"
-PRIMARY = "#2563eb"
-PRIMARY_HOVER = "#1d4ed8"
-PRIMARY_SOFT = "#eaf2ff"
-PRIMARY_DARK = "#1d4ed8"
-SUCCESS = "#15803d"
-SUCCESS_SOFT = "#e8f7ee"
-WARNING = "#b45309"
-WARNING_SOFT = "#fff4e5"
-DANGER = "#dc2626"
-DANGER_SOFT = "#fdecec"
-HEADER_BG = "#f8fafc"
-SELECT_BG = "#dbeafe"
+LIGHT: dict[str, str] = {
+    "BG": "#f4f6fa",
+    "SURFACE": "#ffffff",
+    "BORDER": "#e2e8f0",
+    "TEXT": "#111827",
+    "MUTED": "#6b7280",
+    "PRIMARY": "#2563eb",
+    "PRIMARY_HOVER": "#1d4ed8",
+    "PRIMARY_SOFT": "#eaf2ff",
+    "PRIMARY_DARK": "#1d4ed8",
+    "SUCCESS": "#15803d",
+    "SUCCESS_SOFT": "#e8f7ee",
+    "WARNING": "#b45309",
+    "WARNING_SOFT": "#fff4e5",
+    "DANGER": "#dc2626",
+    "DANGER_SOFT": "#fdecec",
+    "HEADER_BG": "#f8fafc",
+    "SELECT_BG": "#dbeafe",
+    "HOVER_BG": "#f1f5f9",
+    "SCROLL_BG": "#cbd5e1",
+    "TROUGH_BG": "#f4f6fa",
+    "DISABLED": "#9ca3af",
+    "ON_PRIMARY": "#ffffff",
+    "INPUT_BG": "#ffffff",
+}
+
+DARK: dict[str, str] = {
+    "BG": "#0f1115",
+    "SURFACE": "#171b22",
+    "BORDER": "#2a313c",
+    "TEXT": "#e6eaf0",
+    "MUTED": "#94a0b2",
+    "PRIMARY": "#4c8dff",
+    "PRIMARY_HOVER": "#3b7ae6",
+    "PRIMARY_SOFT": "#1c2c46",
+    "PRIMARY_DARK": "#8ab4ff",
+    "SUCCESS": "#3ddc84",
+    "SUCCESS_SOFT": "#123024",
+    "WARNING": "#f5a524",
+    "WARNING_SOFT": "#3a2a12",
+    "DANGER": "#ff7b7b",
+    "DANGER_SOFT": "#3a1c1c",
+    "HEADER_BG": "#1c222b",
+    "SELECT_BG": "#1d2b44",
+    "HOVER_BG": "#232b37",
+    "SCROLL_BG": "#2b3340",
+    "TROUGH_BG": "#12161c",
+    "DISABLED": "#6b7686",
+    "ON_PRIMARY": "#ffffff",
+    "INPUT_BG": "#1c222b",
+}
+
+PALETTES = {"light": LIGHT, "dark": DARK}
+_theme_name = "light"
+
+# Static declarations so linters/type-checkers see the names; at runtime the
+# values are overwritten by ``globals().update(...)`` below and in apply_theme.
+BG = SURFACE = BORDER = TEXT = MUTED = ""
+PRIMARY = PRIMARY_HOVER = PRIMARY_SOFT = PRIMARY_DARK = ""
+SUCCESS = SUCCESS_SOFT = WARNING = WARNING_SOFT = DANGER = DANGER_SOFT = ""
+HEADER_BG = SELECT_BG = HOVER_BG = SCROLL_BG = TROUGH_BG = ""
+DISABLED = ON_PRIMARY = INPUT_BG = ""
+
+# Initialize module globals with the light palette.
+globals().update(LIGHT)
+
+
+def apply_theme(name: str) -> str:
+    """Activate ``"light"`` or ``"dark"`` and update all color globals."""
+
+    global _theme_name
+    mode = "dark" if str(name).strip().lower() == "dark" else "light"
+    _theme_name = mode
+    globals().update(PALETTES[mode])
+    return mode
+
+
+def current_theme() -> str:
+    return _theme_name
+
+
+def is_dark() -> bool:
+    return _theme_name == "dark"
+
+
+def mode_icon_colors() -> dict[str, tuple[str, str]]:
+    """Icon badge (background, foreground) colors for the six study modes."""
+
+    if is_dark():
+        return {
+            "quick": ("#1e2a3b", "#8ab4ff"),
+            "sequential": ("#1b2f28", "#6ee7b7"),
+            "random": ("#3a2f1b", "#fbbf24"),
+            "exam": ("#2f2440", "#c4b5fd"),
+            "wrong": ("#3a1f1f", "#ff8a8a"),
+            "recite": ("#163044", "#7dd3fc"),
+        }
+    return {
+        "quick": (PRIMARY_SOFT, PRIMARY_DARK),
+        "sequential": (SUCCESS_SOFT, SUCCESS),
+        "random": (WARNING_SOFT, WARNING),
+        "exam": ("#f3e8ff", "#6b46c1"),
+        "wrong": (DANGER_SOFT, DANGER),
+        "recite": ("#e0f2fe", "#0369a1"),
+    }
 
 
 def ui_scale(widget: tk.Misc) -> float:
@@ -63,10 +156,10 @@ def make_button(
     **kwargs,
 ) -> tk.Button:
     presets = {
-        "primary": (PRIMARY, "#ffffff", PRIMARY_HOVER, ""),
-        "secondary": (SURFACE, TEXT, "#f1f5f9", BORDER),
+        "primary": (PRIMARY, ON_PRIMARY, PRIMARY_HOVER, ""),
+        "secondary": (SURFACE, TEXT, HOVER_BG, BORDER),
         "ghost": (SURFACE, PRIMARY_DARK, PRIMARY_SOFT, ""),
-        "danger": (DANGER_SOFT, DANGER, "#fbdcdc", ""),
+        "danger": (DANGER_SOFT, DANGER, DANGER_SOFT, ""),
     }
     bg, fg, hover, border = presets[kind]
     pad_x = px(parent, 14 if size >= 10 else 9)
@@ -79,7 +172,7 @@ def make_button(
         fg=fg,
         activebackground=hover,
         activeforeground=fg,
-        disabledforeground="#9ca3af",
+        disabledforeground=DISABLED,
         relief="flat",
         bd=0,
         highlightthickness=1 if border else 0,

@@ -69,7 +69,7 @@ def find_bundled_model(pack_dir: str | Path | None = None) -> Path | None:
 def _parse_host_port(base_url: str) -> tuple[str, int]:
     parsed = urllib.parse.urlparse(base_url)
     host = parsed.hostname or "127.0.0.1"
-    port = parsed.port or (443 if parsed.scheme == "https" else 8080)
+    port = parsed.port or (443 if parsed.scheme == "https" else 18080)
     return host, port
 
 
@@ -152,9 +152,11 @@ def ensure_local_server(
     deadline = time.time() + max(5.0, float(startup_timeout))
     while time.time() < deadline:
         if process.poll() is not None:
+            _, port = _parse_host_port(base_url)
             raise AIError(
-                f"本地 AI 服务启动失败（退出码 {process.returncode}）。"
-                "请检查 llama-server 版本、模型文件与显卡驱动是否匹配。"
+                f"本地 AI 服务启动失败（退出码 {process.returncode}）。\n"
+                f"可能原因：接口端口 {port} 被其它程序占用、显存不足、模型 / 运行库不匹配或显卡驱动过旧。\n"
+                "可以换一个端口（例如把接口地址改成 http://127.0.0.1:18081/v1），或先手动启动 llama-server 查看报错。"
             )
         if is_service_up(base_url, timeout=0.8):
             return process

@@ -28,26 +28,9 @@ from ..study import (
     sample_exam,
     stored_item_to_question,
 )
+from . import theme as T
 from .study_window import BankPreviewWindow, ResultWindow, ScrollArea, StudyWindow
-from .theme import (
-    BG,
-    BORDER,
-    DANGER,
-    DANGER_SOFT,
-    MUTED,
-    PRIMARY,
-    PRIMARY_DARK,
-    PRIMARY_SOFT,
-    SUCCESS,
-    SUCCESS_SOFT,
-    SURFACE,
-    TEXT,
-    WARNING,
-    WARNING_SOFT,
-    bind_click,
-    make_button,
-    px,
-)
+from .theme import bind_click, make_button, px
 
 NAV_ITEMS = [
     ("home", "开始练习"),
@@ -70,12 +53,12 @@ PAGE_META = {
 }
 
 STUDY_MODE_CARDS = [
-    ("quick", "快速练习", "选择即判，自动进入下一题", "快", PRIMARY_SOFT, PRIMARY_DARK),
-    ("sequential", "顺序练习", "按题库顺序，逐题练习", "序", SUCCESS_SOFT, SUCCESS),
-    ("random", "随机练习", "随机抽题，避免记位置", "随", WARNING_SOFT, WARNING),
-    ("exam", "模拟考试", "设置题量和时长，交卷后统一评分", "考", "#f3e8ff", "#6b46c1"),
-    ("wrong", "错题练习", "把做错的题重练，做对后移出", "错", DANGER_SOFT, DANGER),
-    ("recite", "背题模式", "直接看题干和正确答案，快速过知识点", "背", "#e0f2fe", "#0369a1"),
+    ("quick", "快速练习", "选择即判，自动进入下一题", "快"),
+    ("sequential", "顺序练习", "按题库顺序，逐题练习", "序"),
+    ("random", "随机练习", "随机抽题，避免记位置", "随"),
+    ("exam", "模拟考试", "设置题量和时长，交卷后统一评分", "考"),
+    ("wrong", "错题练习", "把做错的题重练，做对后移出", "错"),
+    ("recite", "背题模式", "直接看题干和正确答案，快速过知识点", "背"),
 ]
 
 
@@ -87,17 +70,17 @@ class StudyPagesMixin:
     # ------------------------------------------------------------------
 
     def _build_sidebar(self, parent: tk.Frame) -> None:
-        side = tk.Frame(parent, bg=SURFACE)
+        side = tk.Frame(parent, bg=T.SURFACE)
         side.grid(row=0, column=0, sticky="ns")
         self.sidebar = side
-        brand = tk.Frame(side, bg=SURFACE)
+        brand = tk.Frame(side, bg=T.SURFACE)
         brand.pack(fill="x", padx=px(self, 18), pady=(px(self, 18), px(self, 8)))
-        tk.Label(brand, text="Lazy", bg=SURFACE, fg=PRIMARY, font=self._font(19, "bold")).pack(anchor="w")
-        tk.Label(brand, text="离线题库 · 刷题助手", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+        tk.Label(brand, text="Lazy", bg=T.SURFACE, fg=T.PRIMARY, font=self._font(19, "bold")).pack(anchor="w")
+        tk.Label(brand, text="离线题库 · 刷题助手", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 2), 0)
         )
 
-        nav = tk.Frame(side, bg=SURFACE)
+        nav = tk.Frame(side, bg=T.SURFACE)
         nav.pack(fill="x", padx=px(self, 10), pady=(px(self, 8), 0))
         self.nav_buttons: dict[str, tk.Button] = {}
         for key, label in NAV_ITEMS:
@@ -105,10 +88,10 @@ class StudyPagesMixin:
                 nav,
                 text=label,
                 anchor="w",
-                bg=SURFACE,
-                fg=TEXT,
-                activebackground=PRIMARY_SOFT,
-                activeforeground=PRIMARY_DARK,
+                bg=T.SURFACE,
+                fg=T.TEXT,
+                activebackground=T.PRIMARY_SOFT,
+                activeforeground=T.PRIMARY_DARK,
                 relief="flat",
                 bd=0,
                 highlightthickness=0,
@@ -124,13 +107,32 @@ class StudyPagesMixin:
         footer = tk.Label(
             side,
             text=f"v{__version__} · 完全离线\n数据只保存在本机",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(8),
             justify="left",
             anchor="w",
         )
         footer.pack(side="bottom", fill="x", padx=px(self, 18), pady=px(self, 14))
+
+        self.theme_toggle_btn = tk.Button(
+            side,
+            text="切换到浅色模式" if T.is_dark() else "切换到深色模式",
+            anchor="w",
+            bg=T.SURFACE,
+            fg=T.PRIMARY_DARK,
+            activebackground=T.PRIMARY_SOFT,
+            activeforeground=T.PRIMARY_DARK,
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            font=self._font(9),
+            padx=px(self, 10),
+            pady=px(self, 6),
+            cursor="hand2",
+            command=self._on_toggle_theme,
+        )
+        self.theme_toggle_btn.pack(side="bottom", fill="x", padx=px(self, 8), pady=(0, px(self, 4)))
 
     def show_page(self, name: str) -> None:
         if name not in self.pages:
@@ -142,10 +144,10 @@ class StudyPagesMixin:
         for key, button in self.nav_buttons.items():
             active = key == name
             button.configure(
-                bg=PRIMARY_SOFT if active else SURFACE,
-                fg=PRIMARY_DARK if active else TEXT,
+                bg=T.PRIMARY_SOFT if active else T.SURFACE,
+                fg=T.PRIMARY_DARK if active else T.TEXT,
                 font=self._font(10, "bold") if active else self._font(10),
-                activebackground=PRIMARY_SOFT if active else "#f1f5f9",
+                activebackground=T.PRIMARY_SOFT if active else T.HOVER_BG,
             )
         title, subtitle = PAGE_META[name]
         self.page_title_label.configure(text=title)
@@ -200,19 +202,19 @@ class StudyPagesMixin:
     # ------------------------------------------------------------------
 
     def _build_home_page(self) -> tk.Frame:
-        page = tk.Frame(self.page_container, bg=BG)
+        page = tk.Frame(self.page_container, bg=T.BG)
         page.grid_columnconfigure(0, weight=1)
         page.grid_rowconfigure(2, weight=1)
 
         bank_card = self._card(page)
         bank_card.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 10)))
-        bank_head = tk.Frame(bank_card, bg=SURFACE)
+        bank_head = tk.Frame(bank_card, bg=T.SURFACE)
         bank_head.pack(fill="x", padx=px(self, 16), pady=(px(self, 12), px(self, 4)))
-        tk.Label(bank_head, text="选择题库", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(side="left")
-        self.home_current_label = tk.Label(bank_head, text="", bg=SURFACE, fg=MUTED, font=self._font(9))
+        tk.Label(bank_head, text="选择题库", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(side="left")
+        self.home_current_label = tk.Label(bank_head, text="", bg=T.SURFACE, fg=T.MUTED, font=self._font(9))
         self.home_current_label.pack(side="left", padx=(px(self, 10), 0))
 
-        self.home_bank_frame = tk.Frame(bank_card, bg=SURFACE)
+        self.home_bank_frame = tk.Frame(bank_card, bg=T.SURFACE)
         self.home_bank_frame.pack(fill="x", padx=px(self, 12), pady=(0, px(self, 10)))
         self.home_bank_tree = ttk.Treeview(
             self.home_bank_frame, columns=("name", "subject", "count"), show="headings", selectmode="browse", height=4
@@ -229,16 +231,16 @@ class StudyPagesMixin:
         home_scroll.pack(side="right", fill="y")
         self.home_bank_tree.bind("<<TreeviewSelect>>", self._on_home_bank_select)
 
-        self.home_empty_frame = tk.Frame(bank_card, bg=SURFACE)
+        self.home_empty_frame = tk.Frame(bank_card, bg=T.SURFACE)
         tk.Label(
             self.home_empty_frame,
             text="还没有题库。先导入一份题库 JSON，或把 Word / PDF 文档交给“导入审校”变成题库。",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(10),
             anchor="w",
         ).pack(anchor="w", pady=(0, px(self, 8)))
-        empty_buttons = tk.Frame(self.home_empty_frame, bg=SURFACE)
+        empty_buttons = tk.Frame(self.home_empty_frame, bg=T.SURFACE)
         empty_buttons.pack(anchor="w")
         make_button(empty_buttons, "导入 JSON 题库…", self._on_import_json, kind="primary", size=9).pack(
             side="left"
@@ -247,26 +249,28 @@ class StudyPagesMixin:
             side="left", padx=(px(self, 8), 0)
         )
 
-        mode_head = tk.Frame(page, bg=BG)
+        mode_head = tk.Frame(page, bg=T.BG)
         mode_head.grid(row=1, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 4), px(self, 4)))
-        tk.Label(mode_head, text="选择练习模式", bg=BG, fg=TEXT, font=self._font(11, "bold")).pack(side="left")
-        count_frame = tk.Frame(mode_head, bg=BG)
+        tk.Label(mode_head, text="选择练习模式", bg=T.BG, fg=T.TEXT, font=self._font(11, "bold")).pack(side="left")
+        count_frame = tk.Frame(mode_head, bg=T.BG)
         count_frame.pack(side="right")
-        tk.Label(count_frame, text="本次题量", bg=BG, fg=MUTED, font=self._font(9)).pack(side="left")
+        tk.Label(count_frame, text="本次题量", bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(side="left")
         self.practice_count_var = tk.StringVar(value=str(self.settings.practice_count))
         self.practice_count_spin = ttk.Spinbox(
             count_frame, from_=0, to=9999, textvariable=self.practice_count_var, width=6, font=self._font(9)
         )
         self.practice_count_spin.pack(side="left", padx=(px(self, 6), px(self, 4)))
-        tk.Label(count_frame, text="0 = 全部", bg=BG, fg=MUTED, font=self._font(9)).pack(side="left")
+        tk.Label(count_frame, text="0 = 全部", bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(side="left")
 
-        grid_frame = tk.Frame(page, bg=BG)
+        grid_frame = tk.Frame(page, bg=T.BG)
         grid_frame.grid(row=2, column=0, sticky="nsew", padx=px(self, 12), pady=(0, px(self, 12)))
         for column in range(3):
             grid_frame.grid_columnconfigure(column, weight=1, uniform="mode")
         for row in range(2):
             grid_frame.grid_rowconfigure(row, weight=1, uniform="mode")
-        for index, (key, title, desc, char, icon_bg, icon_fg) in enumerate(STUDY_MODE_CARDS):
+        icon_colors = T.mode_icon_colors()
+        for index, (key, title, desc, char) in enumerate(STUDY_MODE_CARDS):
+            icon_bg, icon_fg = icon_colors[key]
             card = self._make_mode_card(grid_frame, title, desc, char, icon_bg, icon_fg, key)
             card.grid(row=index // 3, column=index % 3, sticky="nsew", padx=px(self, 6), pady=px(self, 6))
         return page
@@ -274,8 +278,8 @@ class StudyPagesMixin:
     def _make_mode_card(
         self, parent, title: str, desc: str, char: str, icon_bg: str, icon_fg: str, key: str
     ) -> tk.Frame:
-        card = tk.Frame(parent, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1, cursor="hand2")
-        inner = tk.Frame(card, bg=SURFACE)
+        card = tk.Frame(parent, bg=T.SURFACE, highlightbackground=T.BORDER, highlightthickness=1, cursor="hand2")
+        inner = tk.Frame(card, bg=T.SURFACE)
         inner.pack(fill="both", expand=True, padx=px(self, 14), pady=px(self, 14))
         icon = tk.Label(
             inner,
@@ -289,16 +293,16 @@ class StudyPagesMixin:
             pady=px(self, 6),
         )
         icon.pack(side="left", anchor="n")
-        text = tk.Frame(inner, bg=SURFACE)
+        text = tk.Frame(inner, bg=T.SURFACE)
         text.pack(side="left", fill="both", expand=True, padx=(px(self, 12), 0))
-        tk.Label(text, text=title, bg=SURFACE, fg=TEXT, font=self._font(11, "bold"), anchor="w").pack(
+        tk.Label(text, text=title, bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold"), anchor="w").pack(
             anchor="w"
         )
         tk.Label(
             text,
             text=desc,
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(9),
             wraplength=px(self, 210),
             justify="left",
@@ -445,10 +449,10 @@ class StudyPagesMixin:
     # ------------------------------------------------------------------
 
     def _build_exam_page(self) -> tk.Frame:
-        page = tk.Frame(self.page_container, bg=BG)
+        page = tk.Frame(self.page_container, bg=T.BG)
         page.grid_columnconfigure(0, weight=1)
         page.grid_rowconfigure(0, weight=1)
-        body = tk.Frame(page, bg=BG)
+        body = tk.Frame(page, bg=T.BG)
         body.grid(row=0, column=0, sticky="nsew", padx=px(self, 18), pady=px(self, 14))
         body.grid_columnconfigure(0, weight=1)
         body.grid_rowconfigure(0, weight=1)
@@ -458,13 +462,13 @@ class StudyPagesMixin:
         left.grid_rowconfigure(1, weight=1)
         left.grid_columnconfigure(0, weight=1)
         tk.Label(
-            left, text="选择题库（可多选）", bg=SURFACE, fg=TEXT, font=self._font(11, "bold"), anchor="w"
+            left, text="选择题库（可多选）", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold"), anchor="w"
         ).grid(row=0, column=0, sticky="w", padx=px(self, 16), pady=(px(self, 14), px(self, 4)))
         tk.Label(
-            left, text="按住 Ctrl 可多选；不选题型则不能开始考试。", bg=SURFACE, fg=MUTED, font=self._font(9), anchor="w"
+            left, text="按住 Ctrl 可多选；不选题型则不能开始考试。", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w"
         ).grid(row=1, column=0, sticky="nw", padx=px(self, 16))
 
-        list_frame = tk.Frame(left, bg=SURFACE)
+        list_frame = tk.Frame(left, bg=T.SURFACE)
         list_frame.grid(row=2, column=0, sticky="nsew", padx=px(self, 16), pady=(px(self, 28), px(self, 14)))
         list_frame.grid_rowconfigure(0, weight=1)
         list_frame.grid_columnconfigure(0, weight=1)
@@ -474,13 +478,13 @@ class StudyPagesMixin:
             exportselection=False,
             height=14,
             font=self._font(10),
-            bg=SURFACE,
-            fg=TEXT,
-            selectbackground=PRIMARY_SOFT,
-            selectforeground=PRIMARY_DARK,
+            bg=T.SURFACE,
+            fg=T.TEXT,
+            selectbackground=T.PRIMARY_SOFT,
+            selectforeground=T.PRIMARY_DARK,
             highlightthickness=1,
-            highlightbackground=BORDER,
-            highlightcolor=PRIMARY,
+            highlightbackground=T.BORDER,
+            highlightcolor=T.PRIMARY,
             relief="flat",
             bd=0,
             activestyle="none",
@@ -494,14 +498,14 @@ class StudyPagesMixin:
 
         right = self._card(body)
         right.grid(row=0, column=1, sticky="ns")
-        inner = tk.Frame(right, bg=SURFACE)
+        inner = tk.Frame(right, bg=T.SURFACE)
         inner.pack(fill="both", expand=True, padx=px(self, 16), pady=px(self, 14))
-        tk.Label(inner, text="考试设置", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(anchor="w")
-        tk.Label(inner, text="题型（至少选一种）", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+        tk.Label(inner, text="考试设置", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(inner, text="题型（至少选一种）", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 10), px(self, 2))
         )
         self.exam_type_vars: dict[str, tk.BooleanVar] = {}
-        type_row = tk.Frame(inner, bg=SURFACE)
+        type_row = tk.Frame(inner, bg=T.SURFACE)
         type_row.pack(anchor="w")
         for key, label in (("single", "单选"), ("multiple", "多选"), ("judge", "判断")):
             var = tk.BooleanVar(value=True)
@@ -511,17 +515,17 @@ class StudyPagesMixin:
                 text=label,
                 variable=var,
                 command=self._update_exam_available,
-                bg=SURFACE,
-                activebackground=SURFACE,
-                fg=TEXT,
-                selectcolor=SURFACE,
+                bg=T.SURFACE,
+                activebackground=T.SURFACE,
+                fg=T.TEXT,
+                selectcolor=T.SURFACE,
                 highlightthickness=0,
                 bd=0,
                 font=self._font(10),
                 cursor="hand2",
             ).pack(side="left", padx=(0, px(self, 10)))
 
-        tk.Label(inner, text="题目数量", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+        tk.Label(inner, text="题目数量", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 12), px(self, 2))
         )
         self.exam_count_var = tk.StringVar(value=str(self.settings.exam_count))
@@ -530,7 +534,7 @@ class StudyPagesMixin:
         )
         self.exam_count_spin.pack(anchor="w")
 
-        tk.Label(inner, text="时长（分钟）", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+        tk.Label(inner, text="时长（分钟）", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 12), px(self, 2))
         )
         self.exam_minutes_var = tk.StringVar(value=str(self.settings.exam_minutes))
@@ -538,20 +542,20 @@ class StudyPagesMixin:
             inner, from_=0, to=600, textvariable=self.exam_minutes_var, width=8, font=self._font(10)
         )
         self.exam_minutes_spin.pack(anchor="w")
-        tk.Label(inner, text="0 = 不限时", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+        tk.Label(inner, text="0 = 不限时", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             anchor="w", pady=(px(self, 2), 0)
         )
 
         self.exam_available_label = tk.Label(
-            inner, text="当前可用：0 道题", bg=SURFACE, fg=TEXT, font=self._font(10, "bold")
+            inner, text="当前可用：0 道题", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")
         )
         self.exam_available_label.pack(anchor="w", pady=(px(self, 14), px(self, 6)))
         make_button(inner, "开始考试", self._on_start_exam, kind="primary").pack(fill="x", pady=(0, px(self, 6)))
         tk.Label(
             inner,
             text="交卷后自动判分\n做错的题会进入错题本",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(9),
             justify="left",
         ).pack(anchor="w")
@@ -636,11 +640,11 @@ class StudyPagesMixin:
     # ------------------------------------------------------------------
 
     def _build_banks_page(self) -> tk.Frame:
-        page = tk.Frame(self.page_container, bg=BG)
+        page = tk.Frame(self.page_container, bg=T.BG)
         page.grid_columnconfigure(0, weight=1)
         page.grid_rowconfigure(2, weight=1)
 
-        toolbar = tk.Frame(page, bg=BG)
+        toolbar = tk.Frame(page, bg=T.BG)
         toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
         make_button(toolbar, "导入 JSON 题库…", self._on_import_json, kind="primary", size=9).pack(side="left")
         make_button(toolbar, "导入文档（去审校）", self._on_go_review_import, kind="secondary", size=9).pack(
@@ -658,9 +662,9 @@ class StudyPagesMixin:
             side="right"
         )
 
-        info = tk.Frame(page, bg=BG)
+        info = tk.Frame(page, bg=T.BG)
         info.grid(row=1, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 6)))
-        self.banks_summary_label = tk.Label(info, text="", bg=BG, fg=MUTED, font=self._font(9))
+        self.banks_summary_label = tk.Label(info, text="", bg=T.BG, fg=T.MUTED, font=self._font(9))
         self.banks_summary_label.pack(side="left")
         self.banks_invalid_btn = make_button(
             info, "查看格式错误", self._on_show_bank_errors, kind="ghost", size=8, state="disabled"
@@ -671,7 +675,7 @@ class StudyPagesMixin:
         card.grid(row=2, column=0, sticky="nsew", padx=px(self, 18), pady=(0, px(self, 14)))
         card.grid_rowconfigure(0, weight=1)
         card.grid_columnconfigure(0, weight=1)
-        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame = tk.Frame(card, bg=T.SURFACE)
         tree_frame.grid(row=0, column=0, sticky="nsew", padx=px(self, 10), pady=px(self, 10))
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
@@ -772,7 +776,7 @@ class StudyPagesMixin:
         if not messagebox.askyesno(
             "删除题库",
             f"确定从本地题库列表删除“{bank.name}”吗？\n\n会删除文件：\n{bank.path}\n历史记录与错题本不受影响。",
-            parent=self,
+            parent=self, default=messagebox.NO
         ):
             return
         try:
@@ -816,25 +820,25 @@ class StudyPagesMixin:
     # ------------------------------------------------------------------
 
     def _build_wrong_page(self) -> tk.Frame:
-        page = tk.Frame(self.page_container, bg=BG)
+        page = tk.Frame(self.page_container, bg=T.BG)
         page.grid_columnconfigure(0, weight=1)
         page.grid_rowconfigure(2, weight=1)
         self._wrong_items: list[dict] = []
 
-        toolbar = tk.Frame(page, bg=BG)
+        toolbar = tk.Frame(page, bg=T.BG)
         toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
         make_button(toolbar, "重练错题", self._on_wrong_practice, kind="primary", size=9).pack(side="left")
         make_button(toolbar, "刷新", self._refresh_wrong_page, kind="secondary", size=9).pack(
             side="left", padx=(px(self, 8), 0)
         )
-        self.wrong_count_label = tk.Label(toolbar, text="", bg=BG, fg=MUTED, font=self._font(9))
+        self.wrong_count_label = tk.Label(toolbar, text="", bg=T.BG, fg=T.MUTED, font=self._font(9))
         self.wrong_count_label.pack(side="right")
 
         card = self._card(page)
         card.grid(row=1, column=0, sticky="nsew", padx=px(self, 18), pady=(0, px(self, 8)))
         card.grid_rowconfigure(0, weight=1)
         card.grid_columnconfigure(0, weight=1)
-        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame = tk.Frame(card, bg=T.SURFACE)
         tree_frame.grid(row=0, column=0, sticky="nsew", padx=px(self, 10), pady=px(self, 10))
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
@@ -858,12 +862,12 @@ class StudyPagesMixin:
             height=9,
             wrap="char",
             font=self._font(10),
-            bg=SURFACE,
-            fg=TEXT,
+            bg=T.SURFACE,
+            fg=T.TEXT,
             relief="flat",
             bd=0,
             highlightthickness=1,
-            highlightbackground=BORDER,
+            highlightbackground=T.BORDER,
             padx=px(self, 10),
             pady=px(self, 8),
             state="disabled",
@@ -931,14 +935,14 @@ class StudyPagesMixin:
     # ------------------------------------------------------------------
 
     def _build_history_page(self) -> tk.Frame:
-        page = tk.Frame(self.page_container, bg=BG)
+        page = tk.Frame(self.page_container, bg=T.BG)
         page.grid_columnconfigure(0, weight=1)
         page.grid_rowconfigure(1, weight=1)
         self._attempts: list[dict] = []
 
-        toolbar = tk.Frame(page, bg=BG)
+        toolbar = tk.Frame(page, bg=T.BG)
         toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
-        self.history_summary_label = tk.Label(toolbar, text="", bg=BG, fg=MUTED, font=self._font(9))
+        self.history_summary_label = tk.Label(toolbar, text="", bg=T.BG, fg=T.MUTED, font=self._font(9))
         self.history_summary_label.pack(side="left")
         make_button(toolbar, "刷新", self._refresh_history_page, kind="secondary", size=9).pack(side="right")
 
@@ -946,7 +950,7 @@ class StudyPagesMixin:
         card.grid(row=1, column=0, sticky="nsew", padx=px(self, 18), pady=(0, px(self, 14)))
         card.grid_rowconfigure(0, weight=1)
         card.grid_columnconfigure(0, weight=1)
-        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame = tk.Frame(card, bg=T.SURFACE)
         tree_frame.grid(row=0, column=0, sticky="nsew", padx=px(self, 10), pady=px(self, 10))
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
@@ -1034,26 +1038,60 @@ class StudyPagesMixin:
     # ------------------------------------------------------------------
 
     def _build_settings_page(self) -> tk.Frame:
-        page = tk.Frame(self.page_container, bg=BG)
+        page = tk.Frame(self.page_container, bg=T.BG)
         page.grid_rowconfigure(0, weight=1)
         page.grid_columnconfigure(0, weight=1)
-        scroll = ScrollArea(page, bg=BG)
+        scroll = ScrollArea(page, bg=T.BG)
         scroll.grid(row=0, column=0, sticky="nsew")
         inner = scroll.inner
         inner.grid_columnconfigure(0, weight=1)
 
+        # --- Appearance card -------------------------------------------
+        appearance_card = self._card(inner)
+        appearance_card.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 10)))
+        appearance_pad = tk.Frame(appearance_card, bg=T.SURFACE)
+        appearance_pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
+        tk.Label(appearance_pad, text="外观", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(
+            appearance_pad,
+            text="选择浅色或深色界面；切换立即生效并保存到本机设置。",
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(9),
+            anchor="w",
+        ).pack(anchor="w", pady=(px(self, 4), px(self, 6)))
+        theme_row = tk.Frame(appearance_pad, bg=T.SURFACE)
+        theme_row.pack(anchor="w")
+        self.theme_var = tk.StringVar(value=self.settings.theme_mode)
+        for value, label in (("light", "浅色模式"), ("dark", "深色模式")):
+            tk.Radiobutton(
+                theme_row,
+                text=label,
+                value=value,
+                variable=self.theme_var,
+                command=self._on_theme_selected,
+                bg=T.SURFACE,
+                activebackground=T.SURFACE,
+                fg=T.TEXT,
+                selectcolor=T.SURFACE,
+                highlightthickness=0,
+                bd=0,
+                font=self._font(10),
+                cursor="hand2",
+            ).pack(side="left", padx=(0, px(self, 22)))
+
         # --- AI card ---------------------------------------------------
         ai_card = self._card(inner)
-        ai_card.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 10)))
-        pad = tk.Frame(ai_card, bg=SURFACE)
+        ai_card.grid(row=1, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 10)))
+        pad = tk.Frame(ai_card, bg=T.SURFACE)
         pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
-        tk.Label(pad, text="AI 识别（可选增强）", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(pad, text="AI 识别（可选增强）", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
         tk.Label(
             pad,
             text="规则解析是主路径；AI 识别只在“导入审校”页点击“AI 识别文档…”时使用。\n"
             "默认调用本地模型服务（完全离线）；也可以改用在线 API —— 在线模式会把文档文字发送给你填写的服务商，并按你的账号计费。",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(9),
             justify="left",
             wraplength=px(self, 760),
@@ -1061,19 +1099,19 @@ class StudyPagesMixin:
         ).pack(anchor="w", pady=(px(self, 4), px(self, 8)))
 
         self.ai_backend_var = tk.StringVar(value="local")
-        backend_row = tk.Frame(pad, bg=SURFACE)
+        backend_row = tk.Frame(pad, bg=T.SURFACE)
         backend_row.pack(anchor="w", pady=(0, px(self, 8)))
-        tk.Label(backend_row, text="默认使用", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(side="left")
+        tk.Label(backend_row, text="默认使用", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
         for value, label in (("local", "本地 AI（离线）"), ("online", "在线 API（可选）")):
             tk.Radiobutton(
                 backend_row,
                 text=label,
                 value=value,
                 variable=self.ai_backend_var,
-                bg=SURFACE,
-                activebackground=SURFACE,
-                fg=TEXT,
-                selectcolor=SURFACE,
+                bg=T.SURFACE,
+                activebackground=T.SURFACE,
+                fg=T.TEXT,
+                selectcolor=T.SURFACE,
                 highlightthickness=0,
                 bd=0,
                 font=self._font(10),
@@ -1081,7 +1119,7 @@ class StudyPagesMixin:
             ).pack(side="left", padx=(px(self, 10), 0))
 
         def form_entry(parent, row, label, var, *, show=None, browse=None):
-            tk.Label(parent, text=label, bg=SURFACE, fg=MUTED, font=self._font(9), anchor="w", width=14).grid(
+            tk.Label(parent, text=label, bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w", width=14).grid(
                 row=row, column=0, sticky="w", pady=px(self, 4)
             )
             entry = ttk.Entry(parent, textvariable=var, font=self._font(10), show=show or "")
@@ -1092,10 +1130,10 @@ class StudyPagesMixin:
                 )
             return entry
 
-        tk.Label(pad, text="本地 AI（llama.cpp / Ollama 的 OpenAI 兼容接口）", bg=SURFACE, fg=PRIMARY_DARK, font=self._font(10, "bold")).pack(
+        tk.Label(pad, text="本地 AI（llama.cpp / Ollama 的 OpenAI 兼容接口）", bg=T.SURFACE, fg=T.PRIMARY_DARK, font=self._font(10, "bold")).pack(
             anchor="w", pady=(px(self, 4), px(self, 4))
         )
-        local_grid = tk.Frame(pad, bg=SURFACE)
+        local_grid = tk.Frame(pad, bg=T.SURFACE)
         local_grid.pack(fill="x")
         local_grid.grid_columnconfigure(1, weight=1)
         self.local_url_var = tk.StringVar()
@@ -1126,24 +1164,24 @@ class StudyPagesMixin:
             pad,
             text="提示：接口地址可指向已启动的 Ollama（如 http://127.0.0.1:11434/v1，模型名 qwen3:8b）或 llama-server；\n"
             "如果两项路径留空，程序会自动查找应用旁的 ai-pack 文件夹（llama-server + models/*.gguf）。",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(8),
             justify="left",
             wraplength=px(self, 760),
             anchor="w",
         ).pack(anchor="w", pady=(px(self, 4), px(self, 4)))
-        test_local_row = tk.Frame(pad, bg=SURFACE)
+        test_local_row = tk.Frame(pad, bg=T.SURFACE)
         test_local_row.pack(fill="x", pady=(0, px(self, 6)))
         self.test_local_btn = make_button(
             test_local_row, "测试本地连接", lambda: self._test_ai_backend("local"), kind="secondary", size=9
         )
         self.test_local_btn.pack(side="left")
 
-        tk.Label(pad, text="在线 API（可选，仅在你主动使用 AI 识别时发送文字）", bg=SURFACE, fg=PRIMARY_DARK, font=self._font(10, "bold")).pack(
+        tk.Label(pad, text="在线 API（可选，仅在你主动使用 AI 识别时发送文字）", bg=T.SURFACE, fg=T.PRIMARY_DARK, font=self._font(10, "bold")).pack(
             anchor="w", pady=(px(self, 10), px(self, 4))
         )
-        online_grid = tk.Frame(pad, bg=SURFACE)
+        online_grid = tk.Frame(pad, bg=T.SURFACE)
         online_grid.pack(fill="x")
         online_grid.grid_columnconfigure(1, weight=1)
         self.online_url_var = tk.StringVar()
@@ -1152,7 +1190,7 @@ class StudyPagesMixin:
         form_entry(online_grid, 0, "接口地址", self.online_url_var)
         form_entry(online_grid, 1, "模型名称", self.online_model_var)
         self.online_key_entry = form_entry(online_grid, 2, "API Key", self.online_key_var, show="*")
-        key_row = tk.Frame(pad, bg=SURFACE)
+        key_row = tk.Frame(pad, bg=T.SURFACE)
         key_row.pack(fill="x")
         self.show_key_var = tk.BooleanVar(value=False)
         tk.Checkbutton(
@@ -1160,10 +1198,10 @@ class StudyPagesMixin:
             text="显示 API Key",
             variable=self.show_key_var,
             command=self._toggle_online_key,
-            bg=SURFACE,
-            activebackground=SURFACE,
-            fg=TEXT,
-            selectcolor=SURFACE,
+            bg=T.SURFACE,
+            activebackground=T.SURFACE,
+            fg=T.TEXT,
+            selectcolor=T.SURFACE,
             highlightthickness=0,
             bd=0,
             font=self._font(9),
@@ -1172,11 +1210,11 @@ class StudyPagesMixin:
         tk.Label(
             key_row,
             text="API Key 只保存在本机数据目录的 settings.json 中，请勿把该文件发给别人。",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(8),
         ).pack(side="left", padx=(px(self, 10), 0))
-        test_online_row = tk.Frame(pad, bg=SURFACE)
+        test_online_row = tk.Frame(pad, bg=T.SURFACE)
         test_online_row.pack(fill="x", pady=(px(self, 2), 0))
         self.test_online_btn = make_button(
             test_online_row, "测试在线连接", lambda: self._test_ai_backend("online"), kind="secondary", size=9
@@ -1185,23 +1223,23 @@ class StudyPagesMixin:
 
         # --- Data card -------------------------------------------------
         data_card = self._card(inner)
-        data_card.grid(row=1, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 10)))
-        data_pad = tk.Frame(data_card, bg=SURFACE)
+        data_card.grid(row=2, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 10)))
+        data_pad = tk.Frame(data_card, bg=T.SURFACE)
         data_pad.pack(fill="x", padx=px(self, 16), pady=px(self, 14))
-        tk.Label(data_pad, text="数据与隐私", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(anchor="w")
+        tk.Label(data_pad, text="数据与隐私", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(anchor="w")
         tk.Label(
             data_pad,
             text="核心提取、题库与刷题记录全部保存在本机，不联网、无遥测。",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(9),
             anchor="w",
         ).pack(anchor="w", pady=(px(self, 4), px(self, 6)))
         self.data_dir_label = tk.Label(
-            data_pad, text="", bg=SURFACE, fg=TEXT, font=self._font(9), anchor="w", justify="left"
+            data_pad, text="", bg=T.SURFACE, fg=T.TEXT, font=self._font(9), anchor="w", justify="left"
         )
         self.data_dir_label.pack(anchor="w", pady=(0, px(self, 8)))
-        data_buttons = tk.Frame(data_pad, bg=SURFACE)
+        data_buttons = tk.Frame(data_pad, bg=T.SURFACE)
         data_buttons.pack(anchor="w")
         make_button(
             data_buttons,
@@ -1218,21 +1256,24 @@ class StudyPagesMixin:
             size=9,
         ).pack(side="left", padx=(px(self, 8), 0))
 
-        save_row = tk.Frame(inner, bg=BG)
-        save_row.grid(row=2, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 16)))
+        save_row = tk.Frame(inner, bg=T.BG)
+        save_row.grid(row=3, column=0, sticky="ew", padx=px(self, 18), pady=(0, px(self, 16)))
         make_button(save_row, "保存设置", self._on_save_settings, kind="primary").pack(side="left")
         tk.Label(
             save_row,
             text="修改 AI 设置后请点击“保存设置”；AI 识别的结果仍会进入审校界面供你逐题核对。",
-            bg=BG,
-            fg=MUTED,
+            bg=T.BG,
+            fg=T.MUTED,
             font=self._font(9),
         ).pack(side="left", padx=(px(self, 12), 0))
         self._settings_scroll = scroll
+        # Mouse wheel scrolling must be bound after all child widgets exist.
+        scroll.bind_wheel()
         return page
 
     def _refresh_settings_page(self) -> None:
         settings = self.settings
+        self.theme_var.set(settings.theme_mode)
         self.ai_backend_var.set(settings.ai_backend)
         self.local_url_var.set(settings.local_base_url)
         self.local_model_var.set(settings.local_model)
@@ -1242,6 +1283,95 @@ class StudyPagesMixin:
         self.online_model_var.set(settings.online_model)
         self.online_key_var.set(settings.online_api_key)
         self.data_dir_label.configure(text=str(self.data_dir))
+
+    # -- theme switching ---------------------------------------------------
+
+    def _on_theme_selected(self) -> None:
+        if self._loading:
+            return
+        self.apply_theme_mode(self.theme_var.get())
+
+    def _on_toggle_theme(self) -> None:
+        if self._loading:
+            return
+        self.apply_theme_mode("light" if T.is_dark() else "dark")
+
+    def apply_theme_mode(self, mode: str) -> bool:
+        """Switch light/dark theme, persist it and rebuild the UI in place."""
+
+        mode = "dark" if str(mode).strip().lower() == "dark" else "light"
+        if self._scanning:
+            messagebox.showinfo("提示", "正在处理文档，请稍候再切换主题。", parent=self)
+            self._refresh_theme_controls()
+            return False
+        study = getattr(self, "_study_window", None)
+        try:
+            study_open = study is not None and study.winfo_exists()
+        except Exception:
+            study_open = False
+        if study_open:
+            messagebox.showinfo("提示", "请先结束当前练习 / 考试窗口，再切换主题。", parent=self)
+            self._refresh_theme_controls()
+            return False
+        if mode == T.current_theme() and self.settings.theme_mode == mode:
+            return True
+        self.settings.theme_mode = mode
+        self._persist_settings()
+        T.apply_theme(mode)
+        self._rebuild_ui_for_theme()
+        return True
+
+    def _refresh_theme_controls(self) -> None:
+        """Reset theme radio vars to the persisted value after a refused switch."""
+
+        try:
+            self.theme_var.set(self.settings.theme_mode)
+        except Exception:
+            pass
+
+    def _rebuild_ui_for_theme(self) -> None:
+        current_page = getattr(self, "current_page", "home")
+        review_index = self.current_index
+        session = self.session
+        self._cancel_refresh_job()
+        for child in list(self.winfo_children()):
+            try:
+                child.destroy()
+            except Exception:
+                pass
+        self.configure(bg=T.BG)
+        self.pages = {}
+        self._answer_vars = {}
+        self._issue_entries = []
+        self._refresh_job = None
+        self._suppress_select = False
+        self._loading = False
+        self._loading_filters = False
+        self._study_window = None
+        self._result_window = None
+
+        self._setup_style()
+        self._build_ui()
+        self._show_empty_state()
+        self._update_toolbar_state()
+
+        # Restore the review workbench state (same ReviewSession object).
+        if session is not None:
+            self._loading = True
+            try:
+                self.name_var.set(session.name)
+            finally:
+                self._loading = False
+            self._populate_question_tree()
+            if session.issues():
+                self._reset_filters()
+                self._populate_question_tree()
+            self._refresh_all()
+            self._show_editor()
+            if 0 <= review_index < len(session.questions):
+                self._select_question(review_index)
+
+        self.show_page(current_page)
 
     def _browse_into(self, var: tk.StringVar, title: str, filetypes: list[tuple[str, str]]) -> None:
         path = filedialog.askopenfilename(parent=self, title=title, filetypes=filetypes)
@@ -1366,7 +1496,7 @@ class StudyPagesMixin:
             if active["backend"] == "online" and not active["api_key"]:
                 raise AIError("在线 API 尚未填写 API Key，请到“设置”页配置。")
         except AIError as exc:
-            if messagebox.askyesno("AI 尚未配置", f"{exc}\n\n现在去设置页配置吗？", parent=self):
+            if messagebox.askyesno("AI 尚未配置", f"{exc}\n\n现在去设置页配置吗？", parent=self, default=messagebox.NO):
                 self.show_page("settings")
             return
         if active["backend"] == "online":
@@ -1375,7 +1505,7 @@ class StudyPagesMixin:
                 "将把所选文档的文字发送到：\n"
                 f"{active['base_url']}\n模型：{active['model']}\n\n"
                 "这会消耗你账号的 API 额度。是否继续？",
-                parent=self,
+                parent=self, default=messagebox.NO
             ):
                 return
         if not self._confirm_discard():

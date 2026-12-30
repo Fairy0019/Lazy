@@ -163,8 +163,13 @@ def chat_completion(
     *,
     max_tokens: int | None = None,
     timeout: float | None = None,
+    json_mode: bool = True,
 ) -> str:
-    """Call an OpenAI-compatible chat completion endpoint and return the text."""
+    """Call an OpenAI-compatible chat completion endpoint and return the text.
+
+    ``json_mode`` adds ``response_format={"type":"json_object"}``; it is turned
+    off for the plain-text connection test.
+    """
 
     url = _validate_config(config)
     payload: dict[str, Any] = {
@@ -172,8 +177,9 @@ def chat_completion(
         "messages": messages,
         "temperature": 0,
         "stream": False,
-        "response_format": {"type": "json_object"},
     }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
     if max_tokens is not None:
         payload["max_tokens"] = int(max_tokens)
     effective_timeout = float(timeout if timeout is not None else config.timeout)
@@ -227,9 +233,10 @@ def test_connection(config: AIConfig) -> str:
 
     return chat_completion(
         config,
-        [{"role": "user", "content": "请只回复四个字：连接成功"}],
-        max_tokens=16,
+        [{"role": "user", "content": "请只回复四个字：连接成功\n/no_think"}],
+        max_tokens=32,
         timeout=min(float(config.timeout), 45.0),
+        json_mode=False,
     )
 
 
@@ -432,7 +439,9 @@ def extract_questions_from_text(
                 "role": "user",
                 "content": (
                     f"下面是题库文本的第 {index} 段（共 {len(chunks)} 段），"
-                    "请按系统要求提取其中的选择题并只输出 JSON：\n\n" + chunk
+                    "请按系统要求提取其中的选择题并只输出 JSON（不要输出思考过程）：\n\n"
+                    + chunk
+                    + "\n\n/no_think"
                 ),
             },
         ]

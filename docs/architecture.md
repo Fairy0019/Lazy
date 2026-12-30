@@ -175,6 +175,9 @@ ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/ap
 - `study.py`：`StudySession` 纯逻辑状态机——六种模式；`choose()` 处理单选替换、多选切换（考试与即时模式规则一致）；即时模式 `submit_answer()` 提交后锁定，考试 / 背题禁止提交；`finish()` 对考试判全部题（未作答计错），对即时模式只判已提交的题，背题不保存；限时考试使用绝对截止时间 `deadline_ts`，不因系统休眠 / 界面卡顿而延长。`pick_questions` / `sample_exam` 负责抽题。
 - `gui/study_window.py`：`StudyWindow` 用 `ScrollArea` + 卡片式选项展示题目；根据 `StudySession` 状态渲染选中 / 正确 / 错误 / 置灰样式；即时模式单选点击即交、多选需“确认作答”，快速 / 错题模式约 1 秒自动下一题；考试模式只记录选择，交卷 / 时间到统一判分；背题模式直接展示答案与解析。`ResultWindow` 提供得分、逐题结果与详情；`BankPreviewWindow` 只读预览题库。
 - `gui/study_pages.py`（`StudyPagesMixin`）：侧边栏导航与各学习页面（首页、组卷考试、题库管理、错题本、历史记录、设置）。所有页面与审校页共享同一个 `LazyApp` 根窗口，避免多 Tk 根进程 / 多窗口割裂。
+- 主题（v0.6.1）：`gui/theme.py` 保存 `LIGHT` / `DARK` 两套同名色板，颜色令牌通过模块全局变量暴露，其他 GUI 模块一律以 `T.BG` 等方式动态读取；切换时 `apply_theme()` 更新令牌并调用 `_rebuild_ui_for_theme()` 重建界面（保留 `ReviewSession` 与当前题目）。`theme_mode` 持久化在 `settings.json`。刷题窗口打开或文档扫描进行中时拒绝切换并提示，避免状态丢失。
+- 对话框安全默认值（v0.6.1）：所有 `askyesno` 显式 `default=NO`，`askyesnocancel` 显式 `default=CANCEL`，防止回车 / 空格误触确认。
+- 滚轮（v0.6.1）：`ScrollArea` 在构造时给 Canvas 绑定 `<MouseWheel>` / Button-4/5，设置页在全部子控件创建后调用 `bind_wheel()` 递归绑定；刷题窗口每次渲染后同样递归绑定。
 - 审校保存联动：完整题库默认保存到 `banks/` 并自动出现在题库列表；仍有待处理提示时只允许另存为草稿且拒绝直接写入 `banks/`，防止不完整题库被用于刷题。
 
 ## 本地 AI 兜底（v0.4）
@@ -187,7 +190,7 @@ ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/ap
   - `extract_questions_from_text()` 逐块调用；单块失败记录 `ai_chunk_failed` 后继续；按 `stem|type` 去重；每道题经 `_raw_question_from_ai()` 映射为 `RawQuestion` 后调用现有 `_finalize_question()`（同一套答案归一化、判断题规范化、缺答案提示），保证 AI 结果与规则结果质量门槛一致；
   - `extract_file_with_ai()` 复用 `load_document()`（含 `.doc` 转换与 OCR），把文本块与表格拍平成文字后送入上述管线，产出 `ExtractionResult`，直接进入审校工作台。
 - `llama_runtime.py`：`is_service_up()` 通过 `GET <base>/models` 判断本地服务；`ensure_local_server()` 在服务未运行时从设置路径或 `ai-pack/` 查找 `llama-server(.exe)` 与最大 `.gguf`，以 `-m <model> --host --port -c 8192 -ngl 99` 子进程启动并轮询就绪；失败 / 超时提供针对性错误。应用退出时终止自启动进程。
-- 隐私：本地后端默认 `http://127.0.0.1:8080/v1`（Ollama 可用 `http://127.0.0.1:11434/v1`）；在线后端调用前弹窗确认会把所选文档文字发送到填写的地址。只有用户点击 AI 识别才会发起请求。
+- 隐私：本地后端默认 `http://127.0.0.1:18080/v1`（避开常见的 8080 端口占用；Ollama 可用 `http://127.0.0.1:11434/v1`）；在线后端调用前弹窗确认会把所选文档文字发送到填写的地址。只有用户点击 AI 识别才会发起请求。
 - 测试：`tests/test_ai.py` 用本地 `ThreadingHTTPServer` 模拟 OpenAI 服务，覆盖请求结构 / 鉴权、`response_format` 回退、503 重试、HTTP 错误、分块、失败续跑、取消、归一化与缺答案提示、设置切换、`llama_runtime` 发现逻辑与缺失提示。
 
 ## 扫描版 PDF OCR（v0.5）

@@ -6,7 +6,7 @@
 
 把老师发的 `.docx` / `.doc` / `.pdf` 题库，在**不联网**的情况下，变成可审校、可刷题的本地题库。
 
-> **v0.6.0**：完整离线产品已完成 —— 文档提取与审校、本地题库、六种刷题模式、模拟考试、错题本、历史记录、可选本地 AI 兜底、扫描版 PDF 的 OCR，以及 Windows 免安装打包。
+> **v0.6.1**：完整离线产品已完成 —— 文档提取与审校、本地题库、六种刷题模式、模拟考试、错题本、历史记录、可选本地 AI 兜底、扫描版 PDF 的 OCR，以及 Windows 免安装打包。
 
 ![首页](docs/images/home.png)
 
@@ -18,7 +18,7 @@
 - **面向非计算机专业同学**：一个窗口、七个页面；双击即用的 Windows 包；命令行只是给开发者和脚本用的附加入口。
 - **开源**：MIT 协议，欢迎贡献脱敏题库样本与解析规则。
 
-## 功能清单（v0.6.0）
+## 功能清单（v0.6.1）
 
 | 模块 | 能力 |
 |---|---|
@@ -32,7 +32,8 @@
 | **历史记录** | SQLite 本地保存每次练习 / 考试；双击查看逐题结果、你的答案与正确答案 |
 | **本地 AI 兜底（可选）** | 调用 OpenAI 兼容 `/chat/completions`：本地 llama-server / Ollama 或在线 API；“AI 识别文档…”入口；分块、失败续跑、逐段进度、取消；结果仍走同一套校验与人工审校 |
 | **OCR（可选）** | RapidOCR（ONNX，CPU 可跑）自动识别没有文字层的 PDF 页面；检测被识别为扫描页的页面并提示；`--no-ocr` 可关闭 |
-| **打包分发** | PyInstaller onedir + 图标 + 版本资源；`LazyQuiz-v0.6.0-windows-x64.zip`（含 OCR）；GitHub Actions 构建与发布工作流 |
+| **外观** | 浅色 / 深色模式一键切换（设置页“外观”或侧边栏底部按钮），立即生效并保存到本机设置；设置页支持鼠标滚轮滚动 |
+| **打包分发** | PyInstaller onedir + 图标 + 版本资源；`LazyQuiz-v0.6.1-windows-x64.zip`（含 OCR）；GitHub Actions 构建与发布工作流 |
 
 | 首页 | 审校工作台 | 刷题 |
 |---|---|---|
@@ -42,7 +43,7 @@
 
 ### 方式 A：Windows 免安装包（推荐给同学）
 
-1. 下载 / 解压 `LazyQuiz-v0.6.0-windows-x64.zip`（完整离线包，约 180MB，已包含 OCR）。
+1. 下载 / 解压 `LazyQuiz-v0.6.1-windows-x64.zip`（完整离线包，约 180MB，已包含 OCR）。
 2. 双击 `LazyQuiz.exe`。**不要只把 exe 单独拿出去**，旁边的 `_internal` 文件夹是运行必需的。
 3. 数据保存在 `%APPDATA%\LazyQuiz`（题库、`history.db`、`settings.json`），不写注册表，不联网。
 4. 未签名的 exe 可能触发 Windows SmartScreen：点“更多信息 → 仍要运行”。
@@ -85,9 +86,13 @@ lazyquiz gui --help
 3. **开始练习**：首页选择题库与模式（快速 / 顺序 / 随机 / 错题 / 背题），右上角设置本次题量（0 = 全部）。快速练习选择即判并约 1 秒后自动进入下一题；多选需要点“确认作答”。
 4. **组卷考试**：左侧多选题库（Ctrl 多选），右侧勾选题型、题量、时长（0 = 不限时）→ “开始考试”。交卷或时间到统一判分，未作答计错并进入错题本。
 5. **错题本 / 历史记录**：错题本列出最近一次作答错误的题，做对后自动移出，可一键重练；历史记录双击查看逐题详情。
-6. **设置**：配置本地 AI、在线 API（可选）与数据目录。
+6. **设置**：顶部“外观”可切换浅色 / 深色模式（侧边栏底部也有“切换到深色 / 浅色模式”快捷按钮），立即生效并记住选择；下方配置本地 AI、在线 API（可选）与数据目录，页面内容可用鼠标滚轮滚动。
+
+> 关闭练习、交卷、退出等确认框默认聚焦在“否 / 取消”，避免按回车或误触时直接确认。
 
 快捷键：`Ctrl+O` 打开文档（审校）、`Ctrl+S` 保存（审校）、`Alt+←/→` 审校中上/下一题。
+
+![深色模式设置页](docs/images/dark-settings.png)
 
 ## AI 识别（可选增强，v0.4）
 
@@ -95,7 +100,7 @@ lazyquiz gui --help
 - 支持两种后端（在“设置 → AI 识别”里选择并填写）：
   - **本地 AI（默认，可完全离线）**：任意 OpenAI 兼容的本地服务，例如
     - Ollama：`http://127.0.0.1:11434/v1`，模型 `qwen3:8b`（先运行 `ollama serve`）；
-    - llama-server：`http://127.0.0.1:8080/v1`。如果留空可执行文件路径，程序会自动在应用旁 `ai-pack\` 里查找 `llama-server` 和 `models\*.gguf` 并启动（需要 8GB 显存以上；建议 Qwen3-8B Q4_K_M，关闭 thinking）。
+    - llama-server：`http://127.0.0.1:18080/v1`（如端口被占用可在设置中换成其它端口）。如果留空可执行文件路径，程序会自动在应用旁 `ai-pack\` 里查找 `llama-server` 和 `models\*.gguf` 并启动（需要 8GB 显存以上；建议 Qwen3-8B Q4_K_M，关闭 thinking）。
   - **在线 API（可选）**：默认示例为 DeepSeek（`https://api.deepseek.com/v1`，`deepseek-chat`）；调用前会弹窗确认将把文档文字发送到该地址，费用按你的账号结算。
 - 模型只负责“照录抽取”：提示词强制不推测答案；原文无答案时 `answer` 留空并进入人工审校；所有 AI 结果都经过与规则解析相同的归一化、校验与审校界面。
 - 调用按题目边界分块（约 4000 字 / 块），逐块显示进度，可取消；单块失败不会中断其它块，失败详情作为提示列出；全部失败时给出可读错误。
@@ -133,7 +138,7 @@ lazyquiz gui --help
     "subject": "",
     "description": "",
     "source_file": "原文件名.docx",
-    "generator": "lazyquiz 0.6.0"
+    "generator": "lazyquiz 0.6.1"
   },
   "questions": [
     {
@@ -216,10 +221,10 @@ Windows 打包：
 .\.venv\Scripts\python scripts\build_windows.py          # 含 OCR；--no-ocr 生成精简包；--skip-zip 不压缩
 # 输出：
 #   dist\LazyQuiz\LazyQuiz.exe
-#   dist\LazyQuiz-v0.6.0-windows-x64.zip
+#   dist\LazyQuiz-v0.6.1-windows-x64.zip
 ```
 
-- 打包为 PyInstaller `--onedir --windowed`，含图标、版本资源、示例题库、文档、`ai-pack/README.md` 与 OCR 模型/运行库。
+- 打包为 PyInstaller `--onedir --windowed`，含图标、版本资源、示例题库、文档、`ai-pack/README.md` 与 OCR 模型/运行库；本地 `ai-pack` 中的大型运行时与模型文件不会被打进压缩包（仅复制说明文件），成功构建后自动清理 `build\` 中间目录。
 - `.github/workflows/release.yml`：手动触发或推送 `v*` 标签时在 windows-latest 上测试、打包、冒烟测试并上传制品（标签构建会附加到 GitHub Release）。
 - 运行时可用 `LazyQuiz.exe --diagnose-out report.json` 自检（版本、示例解析、OCR 是否可用及 OCR 实测）。
 - 注意：PyInstaller 产物未做代码签名，分发时提醒同学 SmartScreen 提示。
@@ -231,11 +236,11 @@ Windows 打包：
 - AI 识别只在用户主动点击时触发：默认连接本机地址；选择在线 API 时会先弹窗确认，并只把所选文档文字发送到用户填写的服务商。
 - API Key 仅保存在本机 `settings.json`（明文），请勿把该文件分享给他人。
 
-## 已知限制（v0.6.0）
+## 已知限制（v0.6.1）
 
 - 本地 AI 需要用户自备 `llama-server` / Ollama 或使用在线 API；仓库不分发模型。低配电脑建议仅用规则 + OCR，或在线 API。
 - OCR 为尽力而为：清晰扫描件效果较好，复杂版面、手写、公式与图片型选项可能出错，需要人工审校。
-- GUI 为浅色主题；仅提供 Windows 打包（源码可在其它桌面系统运行）。
+- 提供浅色 / 深色两种界面主题（不支持跟随系统自动切换）；仅提供 Windows 打包（源码可在其它桌面系统运行）。
 - 主观题不提取；不支持除 `.docx` / `.doc` / `.pdf` 外的输入格式。
 - 题库 JSON 中 API Key / 设置不做加密；内存占用随题库大小增长（万题级无压力）。
 

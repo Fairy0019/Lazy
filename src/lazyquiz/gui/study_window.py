@@ -16,26 +16,8 @@ from ..study import (
     format_question_text,
     summarize,
 )
-from .theme import (
-    BG,
-    BORDER,
-    DANGER,
-    DANGER_SOFT,
-    MUTED,
-    PRIMARY,
-    PRIMARY_DARK,
-    PRIMARY_SOFT,
-    SELECT_BG,
-    SUCCESS,
-    SUCCESS_SOFT,
-    SURFACE,
-    TEXT,
-    apply_icon,
-    bind_click,
-    make_button,
-    make_card,
-    px,
-)
+from . import theme as T
+from .theme import apply_icon, bind_click, make_button, make_card, px
 from .theme import font as ui_font
 
 
@@ -61,7 +43,8 @@ def fit_window(window: tk.Misc, width: int, height: int, min_width: int = 760, m
 class ScrollArea(tk.Frame):
     """A simple vertically scrollable frame."""
 
-    def __init__(self, master, bg: str = SURFACE) -> None:
+    def __init__(self, master, bg: str | None = None) -> None:
+        bg = bg or T.SURFACE
         super().__init__(master, bg=bg)
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0)
         self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
@@ -72,6 +55,9 @@ class ScrollArea(tk.Frame):
         self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self.inner.bind("<Configure>", self._on_inner)
         self.canvas.bind("<Configure>", self._on_canvas)
+        self.canvas.bind("<MouseWheel>", self._on_wheel, add="+")
+        self.canvas.bind("<Button-4>", lambda _e: self.canvas.yview_scroll(-1, "units"), add="+")
+        self.canvas.bind("<Button-5>", lambda _e: self.canvas.yview_scroll(1, "units"), add="+")
 
     def _on_inner(self, _event=None) -> None:
         try:
@@ -112,13 +98,13 @@ def _readonly_text(parent, height: int) -> tk.Text:
         height=height,
         wrap="char",
         font=ui_font(parent, 10),
-        bg=SURFACE,
-        fg=TEXT,
+        bg=T.SURFACE,
+        fg=T.TEXT,
         relief="flat",
         bd=0,
         highlightthickness=1,
-        highlightbackground=BORDER,
-        highlightcolor=BORDER,
+        highlightbackground=T.BORDER,
+        highlightcolor=T.BORDER,
         padx=px(parent, 8),
         pady=px(parent, 6),
         state="disabled",
@@ -152,7 +138,7 @@ class ResultWindow(tk.Toplevel):
     ) -> None:
         super().__init__(parent)
         self.items = list(items)
-        self.configure(bg=BG)
+        self.configure(bg=T.BG)
         self.title(title)
         apply_icon(self)
         fit_window(self, 1000, 720, 800, 560)
@@ -163,9 +149,9 @@ class ResultWindow(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.destroy)
 
         summary = summarize(self.items)
-        header = tk.Frame(self, bg=BG)
+        header = tk.Frame(self, bg=T.BG)
         header.pack(fill="x", padx=px(self, 22), pady=(px(self, 18), px(self, 4)))
-        tk.Label(header, text=title, bg=BG, fg=TEXT, font=ui_font(self, 16, "bold")).pack(side="left")
+        tk.Label(header, text=title, bg=T.BG, fg=T.TEXT, font=ui_font(self, 16, "bold")).pack(side="left")
         info_bits = [f"答对 {summary['correct']} / {summary['total']}"]
         if elapsed is not None:
             info_bits.append(f"用时 {format_duration(elapsed)}")
@@ -175,31 +161,31 @@ class ResultWindow(tk.Toplevel):
         tk.Label(
             header,
             text="　·　".join(info_bits),
-            bg=BG,
-            fg=MUTED,
+            bg=T.BG,
+            fg=T.MUTED,
             font=ui_font(self, 10),
         ).pack(side="right")
 
-        score_row = tk.Frame(self, bg=BG)
+        score_row = tk.Frame(self, bg=T.BG)
         score_row.pack(fill="x", padx=px(self, 22), pady=(px(self, 2), px(self, 8)))
-        color = SUCCESS if summary["score"] >= 60 else DANGER
+        color = T.SUCCESS if summary["score"] >= 60 else T.DANGER
         tk.Label(
             score_row,
             text=f"{summary['score']} 分",
-            bg=BG,
+            bg=T.BG,
             fg=color,
             font=ui_font(self, 26, "bold"),
         ).pack(side="left")
         extras = f"正确率 {summary['score']}%"
         if summary["unanswered"]:
             extras += f"　·　未作答 {summary['unanswered']} 题"
-        tk.Label(score_row, text=extras, bg=BG, fg=MUTED, font=ui_font(self, 10)).pack(
+        tk.Label(score_row, text=extras, bg=T.BG, fg=T.MUTED, font=ui_font(self, 10)).pack(
             side="left", padx=(px(self, 14), 0), pady=(px(self, 14), 0)
         )
 
         card = make_card(self)
         card.pack(fill="both", expand=True, padx=px(self, 22), pady=(0, px(self, 8)))
-        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame = tk.Frame(card, bg=T.SURFACE)
         tree_frame.pack(fill="both", expand=True, padx=px(self, 10), pady=px(self, 10))
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
@@ -214,8 +200,8 @@ class ResultWindow(tk.Toplevel):
         ):
             self.tree.heading(column, text=heading, anchor=anchor)
             self.tree.column(column, width=px(self, width), anchor=anchor, stretch=(column == "stem"))
-        self.tree.tag_configure("ok", foreground=SUCCESS)
-        self.tree.tag_configure("bad", foreground=DANGER)
+        self.tree.tag_configure("ok", foreground=T.SUCCESS)
+        self.tree.tag_configure("bad", foreground=T.DANGER)
         scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.grid(row=0, column=0, sticky="nsew")
@@ -225,7 +211,7 @@ class ResultWindow(tk.Toplevel):
         self.detail = _readonly_text(self, 10)
         self.detail.pack(fill="x", padx=px(self, 22), pady=(px(self, 8), 0))
 
-        bottom = tk.Frame(self, bg=BG)
+        bottom = tk.Frame(self, bg=T.BG)
         bottom.pack(fill="x", padx=px(self, 22), pady=px(self, 12))
         make_button(bottom, "关闭", self.destroy, kind="secondary").pack(side="right")
 
@@ -286,7 +272,7 @@ class BankPreviewWindow(tk.Toplevel):
     def __init__(self, parent, bank) -> None:  # noqa: ANN001 - LoadedBank
         super().__init__(parent)
         self.bank = bank
-        self.configure(bg=BG)
+        self.configure(bg=T.BG)
         self.title(f"题目预览 · {bank.name}")
         apply_icon(self)
         fit_window(self, 980, 680, 780, 520)
@@ -296,20 +282,20 @@ class BankPreviewWindow(tk.Toplevel):
             pass
         self.protocol("WM_DELETE_WINDOW", self.destroy)
 
-        head = tk.Frame(self, bg=BG)
+        head = tk.Frame(self, bg=T.BG)
         head.pack(fill="x", padx=px(self, 18), pady=(px(self, 14), px(self, 8)))
-        tk.Label(head, text=bank.name, bg=BG, fg=TEXT, font=ui_font(self, 14, "bold")).pack(side="left")
+        tk.Label(head, text=bank.name, bg=T.BG, fg=T.TEXT, font=ui_font(self, 14, "bold")).pack(side="left")
         tk.Label(
             head,
             text=f"共 {len(bank.questions)} 题（只读预览）",
-            bg=BG,
-            fg=MUTED,
+            bg=T.BG,
+            fg=T.MUTED,
             font=ui_font(self, 10),
         ).pack(side="left", padx=(px(self, 10), 0), pady=(px(self, 6), 0))
 
         card = make_card(self)
         card.pack(fill="both", expand=True, padx=px(self, 18), pady=(0, px(self, 8)))
-        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame = tk.Frame(card, bg=T.SURFACE)
         tree_frame.pack(fill="both", expand=True, padx=px(self, 10), pady=px(self, 10))
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
@@ -331,7 +317,7 @@ class BankPreviewWindow(tk.Toplevel):
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
         self.detail = _readonly_text(self, 10)
         self.detail.pack(fill="x", padx=px(self, 18), pady=(px(self, 8), px(self, 2)))
-        bottom = tk.Frame(self, bg=BG)
+        bottom = tk.Frame(self, bg=T.BG)
         bottom.pack(fill="x", padx=px(self, 18), pady=px(self, 10))
         make_button(bottom, "关闭", self.destroy, kind="secondary").pack(side="right")
         _set_readonly(self.detail, "点击上面的题目查看完整内容。")
@@ -407,7 +393,7 @@ class StudyWindow(tk.Toplevel):
         self._option_rows: dict[str, dict] = {}
         self._confirm_btn: tk.Button | None = None
 
-        self.configure(bg=BG)
+        self.configure(bg=T.BG)
         self.title(f"{self.title_text} · Lazy")
         apply_icon(self)
         fit_window(self, 980, 760, 820, 600)
@@ -428,20 +414,20 @@ class StudyWindow(tk.Toplevel):
     # -- construction ------------------------------------------------------
 
     def _build(self) -> None:
-        top = tk.Frame(self, bg=BG)
+        top = tk.Frame(self, bg=T.BG)
         top.pack(fill="x", padx=px(self, 22), pady=(px(self, 16), px(self, 6)))
         tk.Label(
             top,
             text=self.title_text,
-            bg=PRIMARY_SOFT,
-            fg=PRIMARY_DARK,
+            bg=T.PRIMARY_SOFT,
+            fg=T.PRIMARY_DARK,
             font=ui_font(self, 9, "bold"),
             padx=px(self, 9),
             pady=px(self, 3),
         ).pack(side="left")
-        self.progress_label = tk.Label(top, text="", bg=BG, fg=TEXT, font=ui_font(self, 11, "bold"))
+        self.progress_label = tk.Label(top, text="", bg=T.BG, fg=T.TEXT, font=ui_font(self, 11, "bold"))
         self.progress_label.pack(side="left", padx=(px(self, 12), 0))
-        self.timer_label = tk.Label(top, text="", bg=BG, fg=MUTED, font=ui_font(self, 10, "bold"))
+        self.timer_label = tk.Label(top, text="", bg=T.BG, fg=T.MUTED, font=ui_font(self, 10, "bold"))
         self.timer_label.pack(side="right")
 
         self.progress_bar = ttk.Progressbar(
@@ -451,12 +437,12 @@ class StudyWindow(tk.Toplevel):
 
         self.card = make_card(self)
         self.card.pack(fill="both", expand=True, padx=px(self, 22), pady=(0, px(self, 8)))
-        self.scroll = ScrollArea(self.card, bg=SURFACE)
+        self.scroll = ScrollArea(self.card, bg=T.SURFACE)
         self.scroll.pack(fill="both", expand=True, padx=px(self, 14), pady=px(self, 14))
 
-        bottom = tk.Frame(self, bg=BG)
+        bottom = tk.Frame(self, bg=T.BG)
         bottom.pack(fill="x", padx=px(self, 22), pady=(px(self, 6), px(self, 16)))
-        self.answered_label = tk.Label(bottom, text="", bg=BG, fg=MUTED, font=ui_font(self, 9))
+        self.answered_label = tk.Label(bottom, text="", bg=T.BG, fg=T.MUTED, font=ui_font(self, 9))
         self.answered_label.pack(side="left")
         self.end_btn = make_button(bottom, "交卷" if self.mode == "exam" else "结束", self._on_end, kind="primary")
         self.end_btn.pack(side="right")
@@ -488,50 +474,50 @@ class StudyWindow(tk.Toplevel):
         qtype = question.get("type", "single")
         inner = self.scroll.inner
 
-        head = tk.Frame(inner, bg=SURFACE)
+        head = tk.Frame(inner, bg=T.SURFACE)
         head.pack(fill="x", padx=px(self, 4), pady=(px(self, 4), px(self, 8)))
         tk.Label(
             head,
             text=TYPE_LABELS.get(qtype, qtype),
-            bg=PRIMARY_SOFT,
-            fg=PRIMARY_DARK,
+            bg=T.PRIMARY_SOFT,
+            fg=T.PRIMARY_DARK,
             font=ui_font(self, 9, "bold"),
             padx=px(self, 8),
             pady=px(self, 3),
         ).pack(side="left")
         if question.get("chapter"):
-            tk.Label(head, text=question["chapter"], bg=SURFACE, fg=MUTED, font=ui_font(self, 9)).pack(
+            tk.Label(head, text=question["chapter"], bg=T.SURFACE, fg=T.MUTED, font=ui_font(self, 9)).pack(
                 side="left", padx=(px(self, 10), 0)
             )
         if question.get("bank_name"):
-            tk.Label(head, text=question["bank_name"], bg=SURFACE, fg=MUTED, font=ui_font(self, 9)).pack(
+            tk.Label(head, text=question["bank_name"], bg=T.SURFACE, fg=T.MUTED, font=ui_font(self, 9)).pack(
                 side="right"
             )
 
         tk.Label(
             inner,
             text=str(question.get("stem", "")),
-            bg=SURFACE,
-            fg=TEXT,
+            bg=T.SURFACE,
+            fg=T.TEXT,
             font=ui_font(self, 13),
             wraplength=px(self, 720),
             justify="left",
             anchor="w",
         ).pack(fill="x", padx=px(self, 4), pady=(px(self, 2), px(self, 10)))
 
-        options_frame = tk.Frame(inner, bg=SURFACE)
+        options_frame = tk.Frame(inner, bg=T.SURFACE)
         options_frame.pack(fill="x", padx=px(self, 4))
         options = question.get("options") or []
         for option in options:
             key = str(option.get("key", "?"))
-            row = tk.Frame(options_frame, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1, cursor="hand2")
+            row = tk.Frame(options_frame, bg=T.SURFACE, highlightbackground=T.BORDER, highlightthickness=1, cursor="hand2")
             row.pack(fill="x", pady=px(self, 5))
             key_label = tk.Label(
                 row,
                 text=key,
                 width=2,
-                bg=PRIMARY_SOFT,
-                fg=PRIMARY_DARK,
+                bg=T.PRIMARY_SOFT,
+                fg=T.PRIMARY_DARK,
                 font=ui_font(self, 10, "bold"),
                 padx=px(self, 6),
                 pady=px(self, 4),
@@ -540,8 +526,8 @@ class StudyWindow(tk.Toplevel):
             text_label = tk.Label(
                 row,
                 text=str(option.get("text", "")),
-                bg=SURFACE,
-                fg=TEXT,
+                bg=T.SURFACE,
+                fg=T.TEXT,
                 font=ui_font(self, 11),
                 justify="left",
                 anchor="w",
@@ -561,7 +547,7 @@ class StudyWindow(tk.Toplevel):
             )
             self._confirm_btn.pack(anchor="e", pady=(px(self, 8), 0))
 
-        self.feedback_frame = tk.Frame(inner, bg=SURFACE)
+        self.feedback_frame = tk.Frame(inner, bg=T.SURFACE)
         self.feedback_frame.pack(fill="x", padx=px(self, 4), pady=(px(self, 10), px(self, 4)))
 
         session = self.study
@@ -587,11 +573,11 @@ class StudyWindow(tk.Toplevel):
         if not row:
             return
         palette = {
-            "idle": (SURFACE, BORDER, PRIMARY_SOFT, PRIMARY_DARK, TEXT),
-            "selected": (SELECT_BG, PRIMARY, PRIMARY, "#ffffff", PRIMARY_DARK),
-            "correct": (SUCCESS_SOFT, SUCCESS, SUCCESS, "#ffffff", SUCCESS),
-            "wrong": (DANGER_SOFT, DANGER, DANGER, "#ffffff", DANGER),
-            "dim": (SURFACE, BORDER, PRIMARY_SOFT, PRIMARY_DARK, MUTED),
+            "idle": (T.SURFACE, T.BORDER, T.PRIMARY_SOFT, T.PRIMARY_DARK, T.TEXT),
+            "selected": (T.SELECT_BG, T.PRIMARY, T.PRIMARY, T.ON_PRIMARY, T.PRIMARY_DARK),
+            "correct": (T.SUCCESS_SOFT, T.SUCCESS, T.SUCCESS, T.ON_PRIMARY, T.SUCCESS),
+            "wrong": (T.DANGER_SOFT, T.DANGER, T.DANGER, T.ON_PRIMARY, T.DANGER),
+            "dim": (T.SURFACE, T.BORDER, T.PRIMARY_SOFT, T.PRIMARY_DARK, T.MUTED),
         }
         bg, border, key_bg, key_fg, text_fg = palette.get(state, palette["idle"])
         row["frame"].configure(bg=bg, highlightbackground=border, highlightcolor=border)
@@ -626,13 +612,13 @@ class StudyWindow(tk.Toplevel):
         qtype = question.get("type", "")
         if recite:
             text = "正确答案：" + display_answer(qtype, question.get("answer", []))
-            bg, fg = PRIMARY_SOFT, PRIMARY_DARK
+            bg, fg = T.PRIMARY_SOFT, T.PRIMARY_DARK
         elif correct:
             text = "回答正确"
-            bg, fg = SUCCESS_SOFT, SUCCESS
+            bg, fg = T.SUCCESS_SOFT, T.SUCCESS
         else:
             text = "回答错误　正确答案：" + display_answer(qtype, question.get("answer", []))
-            bg, fg = DANGER_SOFT, DANGER
+            bg, fg = T.DANGER_SOFT, T.DANGER
         banner = tk.Frame(self.feedback_frame, bg=bg)
         banner.pack(fill="x")
         tk.Label(
@@ -650,7 +636,7 @@ class StudyWindow(tk.Toplevel):
                 banner,
                 text="解析：" + str(question["analysis"]),
                 bg=bg,
-                fg=TEXT,
+                fg=T.TEXT,
                 font=ui_font(self, 10),
                 anchor="w",
                 justify="left",
@@ -783,14 +769,14 @@ class StudyWindow(tk.Toplevel):
         if self.finished:
             return
         if self.mode == "recite":
-            if messagebox.askyesno("结束背题", "确定结束背题吗？", parent=self):
+            if messagebox.askyesno("结束背题", "确定结束背题吗？", parent=self, default=messagebox.NO):
                 self._finish(save=False)
             return
         total = len(self.questions)
         unanswered = total - self.study.answered_count()
         if self.mode == "exam":
             if unanswered and not messagebox.askyesno(
-                "确认交卷", f"还有 {unanswered} 道题未作答，确定交卷吗？", parent=self
+                "确认交卷", f"还有 {unanswered} 道题未作答，确定交卷吗？", parent=self, default=messagebox.NO
             ):
                 return
             self._finish(save=True)
@@ -798,7 +784,7 @@ class StudyWindow(tk.Toplevel):
         if unanswered and not messagebox.askyesno(
             "结束练习",
             f"还有 {unanswered} 道题未作答，确定结束吗？\n已提交的题目会保存到历史记录与错题本。",
-            parent=self,
+            parent=self, default=messagebox.NO
         ):
             return
         self._finish(save=True)
@@ -851,15 +837,15 @@ class StudyWindow(tk.Toplevel):
         if self.finished:
             return
         if self.mode == "exam":
-            if messagebox.askyesno("退出考试", "确定退出吗？本次考试不会保存。", parent=self):
+            if messagebox.askyesno("退出考试", "确定退出吗？本次考试不会保存。", parent=self, default=messagebox.NO):
                 self._finish(save=False)
             return
         if self.mode == "recite":
-            if messagebox.askyesno("退出背题", "确定退出背题吗？", parent=self):
+            if messagebox.askyesno("退出背题", "确定退出背题吗？", parent=self, default=messagebox.NO):
                 self._finish(save=False)
             return
         answer = messagebox.askyesnocancel(
-            "退出练习", "已提交的题目要保存到历史记录与错题本吗？", parent=self
+            "退出练习", "已提交的题目要保存到历史记录与错题本吗？", parent=self, default=messagebox.CANCEL
         )
         if answer is None:
             return

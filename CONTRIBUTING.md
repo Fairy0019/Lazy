@@ -91,7 +91,7 @@ $env:LAZY_TEST_GUI = "1"
 .\.venv\Scripts\python scripts\build_windows.py
 ```
 
-输出 `dist\LazyQuiz\LazyQuiz.exe` 与 `dist\LazyQuiz-v0.6.0-windows-x64.zip`。构建后建议执行：
+输出 `dist\LazyQuiz\LazyQuiz.exe` 与 `dist\LazyQuiz-v0.6.1-windows-x64.zip`。构建后建议执行：
 
 ```powershell
 dist\LazyQuiz\LazyQuiz.exe --smoke-test --data-dir "$env:TEMP\lazy-smoke"

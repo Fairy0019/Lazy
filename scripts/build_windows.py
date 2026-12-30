@@ -8,7 +8,7 @@ Usage (from the repository root, inside the venv that has ``.[ocr,build]``)::
 
 Output:
     dist/LazyQuiz/LazyQuiz.exe        (windowed app, onedir)
-    dist/LazyQuiz-v0.6.0-windows-x64.zip
+    dist/LazyQuiz-v0.6.1-windows-x64.zip
 """
 
 from __future__ import annotations
@@ -105,13 +105,20 @@ def build(include_ocr: bool = True) -> Path:
     # Extra files next to the exe (user-visible docs / examples / ai-pack folder).
     shutil.copy2(ROOT / "README.md", exe_dir / "README.md")
     shutil.copy2(ROOT / "LICENSE", exe_dir / "LICENSE")
-    for folder in ("examples", "docs", "ai-pack"):
+    for folder in ("examples", "docs"):
         source = ROOT / folder
         if source.exists():
             target = exe_dir / folder
             if target.exists():
                 shutil.rmtree(target)
             shutil.copytree(source, target)
+    # Only the template README is distributed with the package; local AI
+    # runtime / model files (possibly several GB) are never bundled into the zip.
+    pack_target = exe_dir / "ai-pack"
+    pack_target.mkdir(parents=True, exist_ok=True)
+    pack_readme = ROOT / "ai-pack" / "README.md"
+    if pack_readme.exists():
+        shutil.copy2(pack_readme, pack_target / "README.md")
     return exe_dir
 
 

@@ -12,7 +12,7 @@ from .textnorm import clean_text
 @dataclass
 class AppSettings:
     ai_backend: str = "local"  # "local" or "online"
-    local_base_url: str = "http://127.0.0.1:8080/v1"
+    local_base_url: str = "http://127.0.0.1:18080/v1"
     local_model: str = "qwen3-8b"
     local_api_key: str = ""
     local_server_path: str = ""
@@ -23,6 +23,7 @@ class AppSettings:
     practice_count: int = 20
     exam_count: int = 20
     exam_minutes: int = 0
+    theme_mode: str = "light"  # "light" or "dark"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -57,6 +58,8 @@ class AppSettings:
                 setattr(settings, name, str(value))
         if settings.ai_backend not in ("local", "online"):
             settings.ai_backend = "local"
+        if settings.theme_mode not in ("light", "dark"):
+            settings.theme_mode = "light"
         return settings
 
     @classmethod

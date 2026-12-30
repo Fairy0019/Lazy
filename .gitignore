@@ -13,6 +13,10 @@ venv/
 .coverage
 htmlcov/
 
+# Optional local AI pack (runtime + models are large, never commit them)
+/ai-pack/*
+!/ai-pack/README.md
+
 # Local data, drafts and builds
 /data/
 *.lazy.json

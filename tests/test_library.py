@@ -151,11 +151,14 @@ def test_settings_roundtrip_and_defaults(tmp_path: Path):
     settings.ai_backend = "online"
     settings.online_api_key = "sk-test"
     settings.practice_count = 50
+    settings.theme_mode = "dark"
     settings.save(path)
     loaded = AppSettings.load(path)
     assert loaded.ai_backend == "online"
     assert loaded.online_api_key == "sk-test"
     assert loaded.practice_count == 50
+    assert loaded.theme_mode == "dark"
+    assert AppSettings.from_dict({"theme_mode": "neon"}).theme_mode == "light"
     active = loaded.active_ai()
     assert active["backend"] == "online"
     assert active["api_key"] == "sk-test"

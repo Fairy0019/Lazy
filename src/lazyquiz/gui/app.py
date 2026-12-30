@@ -27,27 +27,9 @@ from ..review import ReviewSession, SaveValidationError
 from ..schema import TYPE_LABELS, Option
 from ..settings import AppSettings
 from ..storage import example_path, resolve_data_dir, safe_filename
+from . import theme as T
 from .study_pages import StudyPagesMixin
-from .theme import (
-    BG,
-    BORDER,
-    DANGER,
-    DANGER_SOFT,
-    HEADER_BG,
-    MUTED,
-    PRIMARY,
-    PRIMARY_DARK,
-    PRIMARY_HOVER,
-    PRIMARY_SOFT,
-    SELECT_BG,
-    SUCCESS,
-    SUCCESS_SOFT,
-    SURFACE,
-    TEXT,
-    WARNING,
-    WARNING_SOFT,
-    apply_icon,
-)
+from .theme import apply_icon
 
 TYPE_FILTERS = {"全部题型": None, "单选": "single", "多选": "multiple", "判断": "judge"}
 TYPE_KEYS = ("single", "multiple", "judge")
@@ -108,6 +90,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.library = BankLibrary(self.data_dir / "banks")
         self.history = HistoryStore(self.data_dir / "history.db")
         self.settings = AppSettings.load(self.data_dir / "settings.json")
+        T.apply_theme(self.settings.theme_mode)
         self.banks: list = []
         self.invalid_banks: list = []
         self.home_selected_bank_file: str | None = None
@@ -138,7 +121,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         # Window -----------------------------------------------------------
         self.title("Lazy · 离线题库与刷题助手")
-        self.configure(bg=BG)
+        self.configure(bg=T.BG)
         apply_icon(self)
         screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
         width = min(self._px(1280), max(self._px(960), screen_w - self._px(60)))
@@ -203,75 +186,75 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             style.theme_use("clam")
         except Exception:
             pass
-        style.configure("TFrame", background=BG)
-        style.configure("Card.TFrame", background=SURFACE)
+        style.configure("TFrame", background=T.BG)
+        style.configure("Card.TFrame", background=T.SURFACE)
         style.configure(
             "TEntry",
-            fieldbackground=SURFACE,
-            foreground=TEXT,
-            bordercolor=BORDER,
-            lightcolor=BORDER,
-            darkcolor=BORDER,
+            fieldbackground=T.SURFACE,
+            foreground=T.TEXT,
+            bordercolor=T.BORDER,
+            lightcolor=T.BORDER,
+            darkcolor=T.BORDER,
             padding=(self._px(6), self._px(4)),
         )
-        style.map("TEntry", bordercolor=[("focus", PRIMARY)], lightcolor=[("focus", PRIMARY)])
+        style.map("TEntry", bordercolor=[("focus", T.PRIMARY)], lightcolor=[("focus", T.PRIMARY)])
         style.configure(
             "TCombobox",
-            fieldbackground=SURFACE,
-            background=SURFACE,
-            foreground=TEXT,
-            arrowcolor=MUTED,
-            bordercolor=BORDER,
-            lightcolor=BORDER,
-            darkcolor=BORDER,
+            fieldbackground=T.SURFACE,
+            background=T.SURFACE,
+            foreground=T.TEXT,
+            arrowcolor=T.MUTED,
+            bordercolor=T.BORDER,
+            lightcolor=T.BORDER,
+            darkcolor=T.BORDER,
             padding=(self._px(5), self._px(3)),
         )
         style.map(
             "TCombobox",
-            fieldbackground=[("readonly", SURFACE)],
-            foreground=[("readonly", TEXT)],
-            bordercolor=[("focus", PRIMARY)],
+            fieldbackground=[("readonly", T.SURFACE)],
+            foreground=[("readonly", T.TEXT)],
+            bordercolor=[("focus", T.PRIMARY)],
         )
         style.configure(
             "Treeview",
             rowheight=self._px(29),
             font=self._font(9),
-            background=SURFACE,
-            fieldbackground=SURFACE,
-            foreground=TEXT,
+            background=T.SURFACE,
+            fieldbackground=T.SURFACE,
+            foreground=T.TEXT,
             borderwidth=0,
         )
         style.configure(
             "Treeview.Heading",
             font=self._font(9, "bold"),
-            background=HEADER_BG,
-            foreground=MUTED,
+            background=T.HEADER_BG,
+            foreground=T.MUTED,
             relief="flat",
             padding=(self._px(6), self._px(5)),
         )
         style.map(
             "Treeview",
-            background=[("selected", SELECT_BG)],
-            foreground=[("selected", TEXT)],
+            background=[("selected", T.SELECT_BG)],
+            foreground=[("selected", T.TEXT)],
         )
-        style.map("Treeview.Heading", background=[("active", HEADER_BG)])
+        style.map("Treeview.Heading", background=[("active", T.HEADER_BG)])
         style.configure(
             "Vertical.TScrollbar",
-            background="#cbd5e1",
-            troughcolor=BG,
-            bordercolor=BG,
-            arrowcolor=MUTED,
-            lightcolor="#cbd5e1",
-            darkcolor="#cbd5e1",
+            background=T.SCROLL_BG,
+            troughcolor=T.TROUGH_BG,
+            bordercolor=T.TROUGH_BG,
+            arrowcolor=T.MUTED,
+            lightcolor=T.SCROLL_BG,
+            darkcolor=T.SCROLL_BG,
             gripcount=0,
         )
         style.configure(
             "Accent.Horizontal.TProgressbar",
-            troughcolor=PRIMARY_SOFT,
-            background=PRIMARY,
-            bordercolor=PRIMARY_SOFT,
-            lightcolor=PRIMARY,
-            darkcolor=PRIMARY,
+            troughcolor=T.PRIMARY_SOFT,
+            background=T.PRIMARY,
+            bordercolor=T.PRIMARY_SOFT,
+            lightcolor=T.PRIMARY,
+            darkcolor=T.PRIMARY,
             thickness=self._px(8),
         )
 
@@ -286,10 +269,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         **kwargs,
     ) -> tk.Button:
         presets = {
-            "primary": (PRIMARY, "#ffffff", PRIMARY_HOVER, ""),
-            "secondary": (SURFACE, TEXT, "#f1f5f9", BORDER),
-            "ghost": (SURFACE, PRIMARY_DARK, PRIMARY_SOFT, ""),
-            "danger": (DANGER_SOFT, DANGER, "#fbdcdc", ""),
+            "primary": (T.PRIMARY, T.ON_PRIMARY, T.PRIMARY_HOVER, ""),
+            "secondary": (T.SURFACE, T.TEXT, T.HOVER_BG, T.BORDER),
+            "ghost": (T.SURFACE, T.PRIMARY_DARK, T.PRIMARY_SOFT, ""),
+            "danger": (T.DANGER_SOFT, T.DANGER, T.DANGER_SOFT, ""),
         }
         bg, fg, hover, border = presets[kind]
         pad_x = self._px(14 if size >= 10 else 9)
@@ -302,7 +285,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             fg=fg,
             activebackground=hover,
             activeforeground=fg,
-            disabledforeground="#9ca3af",
+            disabledforeground=T.DISABLED,
             relief="flat",
             bd=0,
             highlightthickness=1 if border else 0,
@@ -330,8 +313,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
     def _card(self, parent) -> tk.Frame:
         return tk.Frame(
             parent,
-            bg=SURFACE,
-            highlightbackground=BORDER,
+            bg=T.SURFACE,
+            highlightbackground=T.BORDER,
             highlightthickness=1,
             bd=0,
         )
@@ -345,30 +328,30 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.grid_columnconfigure(2, weight=1)
 
         self._build_sidebar(self)
-        tk.Frame(self, bg=BORDER, width=1).grid(row=0, column=1, sticky="ns")
+        tk.Frame(self, bg=T.BORDER, width=1).grid(row=0, column=1, sticky="ns")
 
-        content = tk.Frame(self, bg=BG)
+        content = tk.Frame(self, bg=T.BG)
         content.grid(row=0, column=2, sticky="nsew")
         self.content = content
         content.grid_rowconfigure(2, weight=1)
         content.grid_columnconfigure(0, weight=1)
 
-        header = tk.Frame(content, bg=SURFACE)
+        header = tk.Frame(content, bg=T.SURFACE)
         header.grid(row=0, column=0, sticky="ew")
-        inner = tk.Frame(header, bg=SURFACE)
+        inner = tk.Frame(header, bg=T.SURFACE)
         inner.pack(fill="x", padx=self._px(20), pady=self._px(10))
-        title_box = tk.Frame(inner, bg=SURFACE)
+        title_box = tk.Frame(inner, bg=T.SURFACE)
         title_box.pack(side="left")
         self.page_title_label = tk.Label(
-            title_box, text="开始练习", bg=SURFACE, fg=TEXT, font=self._font(15, "bold")
+            title_box, text="开始练习", bg=T.SURFACE, fg=T.TEXT, font=self._font(15, "bold")
         )
         self.page_title_label.pack(anchor="w")
         self.page_subtitle_label = tk.Label(
-            title_box, text="", bg=SURFACE, fg=MUTED, font=self._font(9)
+            title_box, text="", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
         )
         self.page_subtitle_label.pack(anchor="w")
 
-        self.header_actions = tk.Frame(inner, bg=SURFACE)
+        self.header_actions = tk.Frame(inner, bg=T.SURFACE)
         self.ai_button = self._button(
             self.header_actions, "AI 识别文档…", self._on_ai_import, kind="ghost"
         )
@@ -382,12 +365,12 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         )
         self.open_button.pack(side="right", padx=(0, self._px(8)))
         self.header_actions.pack(side="right")
-        tk.Frame(content, bg=BORDER, height=1).grid(row=0, column=0, sticky="sew")
+        tk.Frame(content, bg=T.BORDER, height=1).grid(row=0, column=0, sticky="sew")
 
         self._build_progress_strip(content)
         self._build_statusbar(content)
 
-        self.page_container = tk.Frame(content, bg=BG)
+        self.page_container = tk.Frame(content, bg=T.BG)
         self.page_container.grid(row=2, column=0, sticky="nsew")
         self.page_container.grid_rowconfigure(0, weight=1)
         self.page_container.grid_columnconfigure(0, weight=1)
@@ -405,7 +388,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             page.grid(row=0, column=0, sticky="nsew")
             self.pages[name] = page
 
-        self.review_page = tk.Frame(self.page_container, bg=BG)
+        self.review_page = tk.Frame(self.page_container, bg=T.BG)
         self.review_page.grid(row=0, column=0, sticky="nsew")
         self.review_page.grid_rowconfigure(0, weight=1)
         self.review_page.grid_columnconfigure(0, weight=1)
@@ -413,14 +396,14 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.pages["review"] = self.review_page
 
     def _build_progress_strip(self, parent=None) -> None:
-        self.progress_frame = tk.Frame(parent or self, bg=PRIMARY_SOFT)
-        inner = tk.Frame(self.progress_frame, bg=PRIMARY_SOFT)
+        self.progress_frame = tk.Frame(parent or self, bg=T.PRIMARY_SOFT)
+        inner = tk.Frame(self.progress_frame, bg=T.PRIMARY_SOFT)
         inner.pack(fill="x", padx=self._px(20), pady=self._px(8))
         self.progress_label = tk.Label(
             inner,
             text="",
-            bg=PRIMARY_SOFT,
-            fg=PRIMARY_DARK,
+            bg=T.PRIMARY_SOFT,
+            fg=T.PRIMARY_DARK,
             font=self._font(10),
             anchor="w",
         )
@@ -435,34 +418,34 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.progress_bar.pack(side="right", padx=(0, self._px(10)))
 
     def _build_statusbar(self, parent=None) -> None:
-        bar = tk.Frame(parent or self, bg=SURFACE)
+        bar = tk.Frame(parent or self, bg=T.SURFACE)
         bar.grid(row=3, column=0, sticky="ew")
-        tk.Frame(bar, bg=BORDER, height=1).pack(fill="x", side="top")
-        inner = tk.Frame(bar, bg=SURFACE)
+        tk.Frame(bar, bg=T.BORDER, height=1).pack(fill="x", side="top")
+        inner = tk.Frame(bar, bg=T.SURFACE)
         inner.pack(fill="x", padx=self._px(20), pady=self._px(6))
         self.status_label = tk.Label(
-            inner, text="就绪", bg=SURFACE, fg=MUTED, font=self._font(9), anchor="w"
+            inner, text="就绪", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w"
         )
         self.status_label.pack(side="left")
         self.status_right = tk.Label(
             inner,
             text="修改实时生效 · 导出前请处理全部提示",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(9),
             anchor="e",
         )
         self.status_right.pack(side="right")
 
     def _build_main(self, parent=None) -> None:
-        main = tk.Frame(parent or self, bg=BG)
+        main = tk.Frame(parent or self, bg=T.BG)
         main.grid(row=0, column=0, sticky="nsew")
         main.grid_rowconfigure(0, weight=1)
         main.grid_columnconfigure(0, minsize=self._px(350))
         main.grid_columnconfigure(1, weight=1, minsize=self._px(520))
         main.grid_rowconfigure(0, weight=1)
 
-        left = tk.Frame(main, bg=BG)
+        left = tk.Frame(main, bg=T.BG)
         left.grid(row=0, column=0, sticky="nsew", padx=(self._px(16), self._px(8)), pady=self._px(12))
         left.grid_columnconfigure(0, weight=1)
         left.grid_rowconfigure(0, weight=0)
@@ -473,7 +456,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self._build_issues_card(left)
         self._build_questions_card(left)
 
-        right = tk.Frame(main, bg=BG)
+        right = tk.Frame(main, bg=T.BG)
         right.grid(row=0, column=1, sticky="nsew", padx=(self._px(8), self._px(16)), pady=self._px(12))
         right.grid_rowconfigure(0, weight=1)
         right.grid_columnconfigure(0, weight=1)
@@ -484,43 +467,43 @@ class LazyApp(StudyPagesMixin, tk.Tk):
     def _build_summary_card(self, parent) -> None:
         card = self._card(parent)
         card.grid(row=0, column=0, sticky="ew", pady=(0, self._px(10)))
-        inner = tk.Frame(card, bg=SURFACE)
+        inner = tk.Frame(card, bg=T.SURFACE)
         inner.pack(fill="x", padx=self._px(14), pady=self._px(12))
 
-        top = tk.Frame(inner, bg=SURFACE)
+        top = tk.Frame(inner, bg=T.SURFACE)
         top.pack(fill="x")
-        tk.Label(top, text="当前文档", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(anchor="w")
+        tk.Label(top, text="当前文档", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(anchor="w")
         self.file_label = tk.Label(
-            top, text="尚未打开文档", bg=SURFACE, fg=TEXT, font=self._font(11, "bold"), anchor="w"
+            top, text="尚未打开文档", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold"), anchor="w"
         )
         self.file_label.pack(anchor="w", pady=(self._px(1), 0))
         self.doc_badge = tk.Label(
-            top, text="", bg=SUCCESS_SOFT, fg=SUCCESS, font=self._font(8, "bold"), padx=self._px(7), pady=self._px(2)
+            top, text="", bg=T.SUCCESS_SOFT, fg=T.SUCCESS, font=self._font(8, "bold"), padx=self._px(7), pady=self._px(2)
         )
 
-        name_row = tk.Frame(inner, bg=SURFACE)
+        name_row = tk.Frame(inner, bg=T.SURFACE)
         name_row.pack(fill="x", pady=(self._px(10), self._px(4)))
         tk.Label(
-            name_row, text="题库名称", bg=SURFACE, fg=MUTED, font=self._font(9), width=7, anchor="w"
+            name_row, text="题库名称", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), width=7, anchor="w"
         ).pack(side="left")
         self.name_var = tk.StringVar(value="")
         self.name_var.trace_add("write", self._on_name_changed)
         self.name_entry = ttk.Entry(name_row, textvariable=self.name_var, font=self._font(10))
         self.name_entry.pack(side="left", fill="x", expand=True)
 
-        stats_row = tk.Frame(inner, bg=SURFACE)
+        stats_row = tk.Frame(inner, bg=T.SURFACE)
         stats_row.pack(fill="x", pady=(self._px(8), 0))
         self.stat_labels: dict[str, tk.Label] = {}
         for col, (key, caption) in enumerate(
             (("total", "总题数"), ("single", "单选"), ("multiple", "多选"), ("judge", "判断"), ("flagged", "待处理"))
         ):
-            cell = tk.Frame(stats_row, bg=SURFACE)
+            cell = tk.Frame(stats_row, bg=T.SURFACE)
             cell.grid(row=0, column=col, sticky="w", padx=(0, self._px(12)))
-            value = tk.Label(cell, text="–", bg=SURFACE, fg=TEXT, font=self._font(15, "bold"))
+            value = tk.Label(cell, text="–", bg=T.SURFACE, fg=T.TEXT, font=self._font(15, "bold"))
             value.pack(anchor="w")
-            tk.Label(cell, text=caption, bg=SURFACE, fg=MUTED, font=self._font(8)).pack(anchor="w")
+            tk.Label(cell, text=caption, bg=T.SURFACE, fg=T.MUTED, font=self._font(8)).pack(anchor="w")
             self.stat_labels[key] = value
-        self.stat_labels["flagged"].configure(fg=WARNING)
+        self.stat_labels["flagged"].configure(fg=T.WARNING)
 
     def _build_issues_card(self, parent) -> None:
         card = self._card(parent)
@@ -528,21 +511,21 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         card.grid_rowconfigure(2, weight=1)
         card.grid_columnconfigure(0, weight=1)
 
-        head = tk.Frame(card, bg=SURFACE)
+        head = tk.Frame(card, bg=T.SURFACE)
         head.grid(row=0, column=0, sticky="ew", padx=self._px(14), pady=(self._px(10), self._px(2)))
-        tk.Label(head, text="待处理提示", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(side="left")
-        self.issue_count_label = tk.Label(head, text="", bg=SURFACE, fg=MUTED, font=self._font(9))
+        tk.Label(head, text="待处理提示", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(side="left")
+        self.issue_count_label = tk.Label(head, text="", bg=T.SURFACE, fg=T.MUTED, font=self._font(9))
         self.issue_count_label.pack(side="left", padx=(self._px(8), 0))
         tk.Label(
             card,
             text="点击一条提示，直接跳到对应题目去修改。",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(8),
             anchor="w",
         ).grid(row=1, column=0, sticky="ew", padx=self._px(14), pady=(0, self._px(6)))
 
-        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame = tk.Frame(card, bg=T.SURFACE)
         tree_frame.grid(row=2, column=0, sticky="nsew", padx=self._px(10), pady=(0, self._px(10)))
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
@@ -553,8 +536,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.issue_tree.heading("message", text="说明", anchor="w")
         self.issue_tree.column("where", width=self._px(64), minwidth=self._px(56), anchor="center", stretch=False)
         self.issue_tree.column("message", width=self._px(250), minwidth=self._px(140), anchor="w")
-        self.issue_tree.tag_configure("doc", foreground=MUTED)
-        self.issue_tree.tag_configure("question", foreground=WARNING)
+        self.issue_tree.tag_configure("doc", foreground=T.MUTED)
+        self.issue_tree.tag_configure("question", foreground=T.WARNING)
         issue_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.issue_tree.yview)
         self.issue_tree.configure(yscrollcommand=issue_scroll.set)
         self.issue_tree.grid(row=0, column=0, sticky="nsew")
@@ -564,8 +547,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.issue_empty_label = tk.Label(
             tree_frame,
             text="✓  没有待处理提示，可以直接保存",
-            bg=SURFACE,
-            fg=SUCCESS,
+            bg=T.SURFACE,
+            fg=T.SUCCESS,
             font=self._font(10),
         )
 
@@ -575,16 +558,16 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         card.grid_rowconfigure(2, weight=1)
         card.grid_columnconfigure(0, weight=1)
 
-        head = tk.Frame(card, bg=SURFACE)
+        head = tk.Frame(card, bg=T.SURFACE)
         head.grid(row=0, column=0, sticky="ew", padx=self._px(14), pady=(self._px(10), self._px(4)))
-        tk.Label(head, text="题目列表", bg=SURFACE, fg=TEXT, font=self._font(11, "bold")).pack(side="left")
-        self.qlist_count_label = tk.Label(head, text="", bg=SURFACE, fg=MUTED, font=self._font(9))
+        tk.Label(head, text="题目列表", bg=T.SURFACE, fg=T.TEXT, font=self._font(11, "bold")).pack(side="left")
+        self.qlist_count_label = tk.Label(head, text="", bg=T.SURFACE, fg=T.MUTED, font=self._font(9))
         self.qlist_count_label.pack(side="left", padx=(self._px(8), 0))
 
-        filters = tk.Frame(card, bg=SURFACE)
+        filters = tk.Frame(card, bg=T.SURFACE)
         filters.grid(row=1, column=0, sticky="ew", padx=self._px(14), pady=(0, self._px(6)))
         filters.grid_columnconfigure(1, weight=1)
-        tk.Label(filters, text="搜索", bg=SURFACE, fg=MUTED, font=self._font(8)).grid(
+        tk.Label(filters, text="搜索", bg=T.SURFACE, fg=T.MUTED, font=self._font(8)).grid(
             row=0, column=0, sticky="w", padx=(0, self._px(4))
         )
         self.search_var = tk.StringVar(value="")
@@ -608,10 +591,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             text="只看待处理",
             variable=self.only_flagged_var,
             command=self._on_filter_toggle,
-            bg=SURFACE,
-            activebackground=SURFACE,
-            fg=TEXT,
-            selectcolor=SURFACE,
+            bg=T.SURFACE,
+            activebackground=T.SURFACE,
+            fg=T.TEXT,
+            selectcolor=T.SURFACE,
             highlightthickness=0,
             bd=0,
             font=self._font(9),
@@ -619,7 +602,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         )
         self.only_flagged_check.grid(row=1, column=0, columnspan=3, sticky="w", pady=(self._px(4), 0))
 
-        tree_frame = tk.Frame(card, bg=SURFACE)
+        tree_frame = tk.Frame(card, bg=T.SURFACE)
         tree_frame.grid(row=2, column=0, sticky="nsew", padx=self._px(10), pady=(0, self._px(10)))
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
@@ -632,8 +615,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.question_tree.column("no", width=self._px(66), minwidth=self._px(56), anchor="center", stretch=False)
         self.question_tree.column("type", width=self._px(52), minwidth=self._px(46), anchor="center", stretch=False)
         self.question_tree.column("stem", width=self._px(220), minwidth=self._px(120), anchor="w")
-        self.question_tree.tag_configure("flagged", foreground=WARNING)
-        self.question_tree.tag_configure("normal", foreground=TEXT)
+        self.question_tree.tag_configure("flagged", foreground=T.WARNING)
+        self.question_tree.tag_configure("normal", foreground=T.TEXT)
         q_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.question_tree.yview)
         self.question_tree.configure(yscrollcommand=q_scroll.set)
         self.question_tree.grid(row=0, column=0, sticky="nsew")
@@ -645,25 +628,25 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.empty_card.grid(row=0, column=0, sticky="nsew")
         self.empty_card.grid_rowconfigure(0, weight=1)
         self.empty_card.grid_columnconfigure(0, weight=1)
-        center = tk.Frame(self.empty_card, bg=SURFACE)
+        center = tk.Frame(self.empty_card, bg=T.SURFACE)
         center.place(relx=0.5, rely=0.44, anchor="center")
 
         tk.Label(
             center,
             text="把题库文档变成可练习的 JSON",
-            bg=SURFACE,
-            fg=TEXT,
+            bg=T.SURFACE,
+            fg=T.TEXT,
             font=self._font(18, "bold"),
         ).pack()
         tk.Label(
             center,
             text="支持 .docx / .doc / .pdf（文字层） · 全程离线 · 不上传任何内容",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(10),
         ).pack(pady=(self._px(8), self._px(18)))
 
-        buttons = tk.Frame(center, bg=SURFACE)
+        buttons = tk.Frame(center, bg=T.SURFACE)
         buttons.pack()
         self._button(buttons, "选择文档…", self._open_dialog, kind="primary").pack(side="left")
         example = _example_path()
@@ -675,16 +658,16 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         steps = tk.Label(
             center,
             text="1. 打开文档    2. 核对提示并修正    3. 保存为 JSON",
-            bg=SURFACE,
-            fg=PRIMARY_DARK,
+            bg=T.SURFACE,
+            fg=T.PRIMARY_DARK,
             font=self._font(10),
         )
         steps.pack(pady=(self._px(26), self._px(6)))
         tk.Label(
             center,
             text="扫描版 PDF 暂未支持 OCR；缺少答案的题目不会被自动猜测。",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(9),
         ).pack()
 
@@ -694,7 +677,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.editor_card.grid_rowconfigure(0, weight=1)
         self.editor_card.grid_columnconfigure(0, weight=1)
 
-        frame = tk.Frame(self.editor_card, bg=SURFACE)
+        frame = tk.Frame(self.editor_card, bg=T.SURFACE)
         frame.grid(row=0, column=0, sticky="nsew", padx=self._px(18), pady=self._px(14))
         frame.grid_columnconfigure(8, weight=1)
         frame.grid_rowconfigure(4, weight=1)
@@ -703,11 +686,11 @@ class LazyApp(StudyPagesMixin, tk.Tk):
 
         # Row 0: position + status + navigation -------------------------
         self.position_label = tk.Label(
-            frame, text="第 – / – 题", bg=SURFACE, fg=TEXT, font=self._font(13, "bold")
+            frame, text="第 – / – 题", bg=T.SURFACE, fg=T.TEXT, font=self._font(13, "bold")
         )
         self.position_label.grid(row=0, column=0, columnspan=3, sticky="w")
         self.qstatus_badge = tk.Label(
-            frame, text="", bg=SUCCESS_SOFT, fg=SUCCESS, font=self._font(9, "bold"), padx=self._px(8), pady=self._px(3)
+            frame, text="", bg=T.SUCCESS_SOFT, fg=T.SUCCESS, font=self._font(9, "bold"), padx=self._px(8), pady=self._px(3)
         )
         self.qstatus_badge.grid(row=0, column=3, sticky="w", padx=(self._px(10), 0))
         self.next_btn = self._button(frame, "下一题 →", lambda: self._go_relative(1), kind="secondary", size=9)
@@ -719,8 +702,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.qissue_label = tk.Label(
             frame,
             text="",
-            bg=SURFACE,
-            fg=WARNING,
+            bg=T.SURFACE,
+            fg=T.WARNING,
             font=self._font(9),
             justify="left",
             anchor="w",
@@ -729,9 +712,9 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.qissue_label.grid(row=1, column=0, columnspan=10, sticky="ew", pady=(self._px(6), 0))
 
         # Row 2: type + chapter ----------------------------------------
-        meta = tk.Frame(frame, bg=SURFACE)
+        meta = tk.Frame(frame, bg=T.SURFACE)
         meta.grid(row=2, column=0, columnspan=10, sticky="ew", pady=(self._px(10), self._px(4)))
-        tk.Label(meta, text="题型", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(side="left")
+        tk.Label(meta, text="题型", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(side="left")
         self.qtype_var = tk.StringVar(value="single")
         self.type_radios: dict[str, tk.Radiobutton] = {}
         for key in TYPE_KEYS:
@@ -741,10 +724,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 value=key,
                 variable=self.qtype_var,
                 command=self._on_type_changed,
-                bg=SURFACE,
-                activebackground=SURFACE,
-                fg=TEXT,
-                selectcolor=SURFACE,
+                bg=T.SURFACE,
+                activebackground=T.SURFACE,
+                fg=T.TEXT,
+                selectcolor=T.SURFACE,
                 highlightthickness=0,
                 bd=0,
                 font=self._font(10),
@@ -752,7 +735,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             )
             radio.pack(side="left", padx=(self._px(6), 0))
             self.type_radios[key] = radio
-        tk.Label(meta, text="章节", bg=SURFACE, fg=MUTED, font=self._font(9)).pack(
+        tk.Label(meta, text="章节", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)).pack(
             side="left", padx=(self._px(18), self._px(6))
         )
         self.chapter_var = tk.StringVar(value="")
@@ -761,10 +744,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.chapter_entry.pack(side="left", fill="x", expand=True)
 
         # Row 3-4: stem -------------------------------------------------
-        tk.Label(frame, text="题干", bg=SURFACE, fg=MUTED, font=self._font(9), anchor="w").grid(
+        tk.Label(frame, text="题干", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w").grid(
             row=3, column=0, columnspan=10, sticky="w", pady=(self._px(8), self._px(3))
         )
-        stem_box = tk.Frame(frame, bg=SURFACE)
+        stem_box = tk.Frame(frame, bg=T.SURFACE)
         stem_box.grid(row=4, column=0, columnspan=10, sticky="nsew")
         stem_box.grid_rowconfigure(0, weight=1)
         stem_box.grid_columnconfigure(0, weight=1)
@@ -773,13 +756,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             height=4,
             wrap="char",
             font=self._font(11),
-            bg=SURFACE,
-            fg=TEXT,
+            bg=T.SURFACE,
+            fg=T.TEXT,
             relief="flat",
             bd=0,
             highlightthickness=1,
-            highlightbackground=BORDER,
-            highlightcolor=PRIMARY,
+            highlightbackground=T.BORDER,
+            highlightcolor=T.PRIMARY,
             padx=self._px(8),
             pady=self._px(6),
             undo=True,
@@ -791,13 +774,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.stem_text.bind("<<Modified>>", self._on_stem_modified)
 
         # Row 5-7: options ----------------------------------------------
-        opt_head = tk.Frame(frame, bg=SURFACE)
+        opt_head = tk.Frame(frame, bg=T.SURFACE)
         opt_head.grid(row=5, column=0, columnspan=10, sticky="ew", pady=(self._px(12), self._px(4)))
-        tk.Label(opt_head, text="选项与答案", bg=SURFACE, fg=TEXT, font=self._font(10, "bold")).pack(
+        tk.Label(opt_head, text="选项与答案", bg=T.SURFACE, fg=T.TEXT, font=self._font(10, "bold")).pack(
             side="left"
         )
         self.options_hint = tk.Label(
-            opt_head, text="", bg=SURFACE, fg=MUTED, font=self._font(9)
+            opt_head, text="", bg=T.SURFACE, fg=T.MUTED, font=self._font(9)
         )
         self.options_hint.pack(side="left", padx=(self._px(10), 0))
         self.add_option_btn = self._button(
@@ -805,15 +788,15 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         )
         self.add_option_btn.pack(side="right")
 
-        options_box = tk.Frame(frame, bg=SURFACE)
+        options_box = tk.Frame(frame, bg=T.SURFACE)
         options_box.grid(row=6, column=0, columnspan=10, sticky="ew")
         self.options_frame = options_box
 
         # Row 7: analysis -----------------------------------------------
-        tk.Label(frame, text="解析（可选）", bg=SURFACE, fg=MUTED, font=self._font(9), anchor="w").grid(
+        tk.Label(frame, text="解析（可选）", bg=T.SURFACE, fg=T.MUTED, font=self._font(9), anchor="w").grid(
             row=7, column=0, columnspan=10, sticky="sw", pady=(self._px(12), self._px(3))
         )
-        analysis_box = tk.Frame(frame, bg=SURFACE)
+        analysis_box = tk.Frame(frame, bg=T.SURFACE)
         analysis_box.grid(row=8, column=0, columnspan=10, sticky="ew")
         analysis_box.grid_columnconfigure(0, weight=1)
         self.analysis_text = tk.Text(
@@ -821,13 +804,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             height=3,
             wrap="char",
             font=self._font(10),
-            bg=SURFACE,
-            fg=TEXT,
+            bg=T.SURFACE,
+            fg=T.TEXT,
             relief="flat",
             bd=0,
             highlightthickness=1,
-            highlightbackground=BORDER,
-            highlightcolor=PRIMARY,
+            highlightbackground=T.BORDER,
+            highlightcolor=T.PRIMARY,
             padx=self._px(8),
             pady=self._px(6),
             undo=True,
@@ -836,13 +819,13 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.analysis_text.bind("<<Modified>>", self._on_analysis_modified)
 
         # Row 9: bottom actions ------------------------------------------
-        bottom = tk.Frame(frame, bg=SURFACE)
+        bottom = tk.Frame(frame, bg=T.SURFACE)
         bottom.grid(row=9, column=0, columnspan=10, sticky="ew", pady=(self._px(10), 0))
         tk.Label(
             bottom,
             text="修改会立即写入当前草稿；完成后点击右上角“保存为 JSON…”。",
-            bg=SURFACE,
-            fg=MUTED,
+            bg=T.SURFACE,
+            fg=T.MUTED,
             font=self._font(9),
         ).pack(side="left")
         self.ack_button = self._button(
@@ -963,8 +946,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.file_label.configure(text=_short(session.source_name, 34))
         self.doc_badge.configure(
             text="✓ 全部无误" if stats["issues"] == 0 else f"待处理 {stats['issues']} 条",
-            bg=SUCCESS_SOFT if stats["issues"] == 0 else WARNING_SOFT,
-            fg=SUCCESS if stats["issues"] == 0 else WARNING,
+            bg=T.SUCCESS_SOFT if stats["issues"] == 0 else T.WARNING_SOFT,
+            fg=T.SUCCESS if stats["issues"] == 0 else T.WARNING,
         )
         self.doc_badge.pack(anchor="w", pady=(self._px(4), 0))
         self.stat_labels["total"].configure(text=str(stats["total"]))
@@ -973,7 +956,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         self.stat_labels["judge"].configure(text=str(stats["judge"]))
         self.stat_labels["flagged"].configure(
             text=str(stats["flagged_questions"]),
-            fg=WARNING if stats["flagged_questions"] else SUCCESS,
+            fg=T.WARNING if stats["flagged_questions"] else T.SUCCESS,
         )
         self.issue_count_label.configure(text=f"{stats['issues']} 条" if stats["issues"] else "0 条")
 
@@ -1124,7 +1107,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             return messagebox.askyesno(
                 "尚未保存",
                 "当前题库还有尚未保存为 JSON 的修改。\n继续操作将丢弃这些未导出的修改，确定继续吗？",
-                parent=self,
+                parent=self, default=messagebox.NO
             )
         return True
 
@@ -1343,7 +1326,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 if len(question.answer) == 1 and question.answer[0] in ("A", "B")
                 else ""
             )
-            row = tk.Frame(self.options_frame, bg=SURFACE)
+            row = tk.Frame(self.options_frame, bg=T.SURFACE)
             row.pack(anchor="w", fill="x")
             for key, label in (("A", "A. 对"), ("B", "B. 错")):
                 tk.Radiobutton(
@@ -1352,10 +1335,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                     value=key,
                     variable=self.judge_var,
                     command=self._on_judge_answer_changed,
-                    bg=SURFACE,
-                    activebackground=SURFACE,
-                    fg=TEXT,
-                    selectcolor=SURFACE,
+                    bg=T.SURFACE,
+                    activebackground=T.SURFACE,
+                    fg=T.TEXT,
+                    selectcolor=T.SURFACE,
                     highlightthickness=0,
                     bd=0,
                     font=self._font(11),
@@ -1364,8 +1347,8 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             tk.Label(
                 row,
                 text="判断题的选项固定为“对 / 错”，无需手动编辑选项文字。",
-                bg=SURFACE,
-                fg=MUTED,
+                bg=T.SURFACE,
+                fg=T.MUTED,
                 font=self._font(9),
             ).pack(side="left", padx=(self._px(8), 0))
             return
@@ -1379,14 +1362,14 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             self.options_hint.configure(text="多选题：勾选全部正确选项")
 
         for index, option in enumerate(question.options):
-            row = tk.Frame(self.options_frame, bg=SURFACE)
+            row = tk.Frame(self.options_frame, bg=T.SURFACE)
             row.pack(fill="x", pady=self._px(3))
             key_label = tk.Label(
                 row,
                 text=option.key,
                 width=2,
-                bg=PRIMARY_SOFT,
-                fg=PRIMARY_DARK,
+                bg=T.PRIMARY_SOFT,
+                fg=T.PRIMARY_DARK,
                 font=self._font(10, "bold"),
                 padx=self._px(6),
                 pady=self._px(3),
@@ -1399,10 +1382,10 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 text="正确",
                 variable=answer_var,
                 command=lambda key=option.key: self._toggle_answer(key),
-                bg=SURFACE,
-                activebackground=SURFACE,
-                fg=TEXT,
-                selectcolor=SURFACE,
+                bg=T.SURFACE,
+                activebackground=T.SURFACE,
+                fg=T.TEXT,
+                selectcolor=T.SURFACE,
                 highlightthickness=0,
                 bd=0,
                 font=self._font(9),
@@ -1437,7 +1420,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         issues = session.issues_for(index)
         if issues:
             self.qstatus_badge.configure(
-                text=f"⚠ {len(issues)} 条提示", bg=WARNING_SOFT, fg=WARNING
+                text=f"⚠ {len(issues)} 条提示", bg=T.WARNING_SOFT, fg=T.WARNING
             )
             shown = [f"· {issue.message}" for issue in issues[:3]]
             if len(issues) > 3:
@@ -1445,7 +1428,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
             self.qissue_label.configure(text="\n".join(shown))
             self.qissue_label.grid()
         else:
-            self.qstatus_badge.configure(text="✓ 本题无误", bg=SUCCESS_SOFT, fg=SUCCESS)
+            self.qstatus_badge.configure(text="✓ 本题无误", bg=T.SUCCESS_SOFT, fg=T.SUCCESS)
             self.qissue_label.configure(text="")
             self.qissue_label.grid_remove()
         self.prev_btn.configure(state="normal" if index > 0 else "disabled")
@@ -1646,7 +1629,7 @@ class LazyApp(StudyPagesMixin, tk.Tk):
                 "保存为草稿？",
                 f"{detail}。\n\n现在保存的是草稿（不会加入题库列表），之后还可以继续修改；"
                 "也可以先返回把提示处理完。\n\n仍要保存吗？",
-                parent=self,
+                parent=self, default=messagebox.NO
             ):
                 return
 
@@ -1721,14 +1704,14 @@ class LazyApp(StudyPagesMixin, tk.Tk):
         study = getattr(self, "_study_window", None)
         if study is not None and study.winfo_exists():
             if not messagebox.askyesno(
-                "正在练习", "还有正在进行的练习 / 考试窗口，确定退出吗？", parent=self
+                "正在练习", "还有正在进行的练习 / 考试窗口，确定退出吗？", parent=self, default=messagebox.NO
             ):
                 return
         if self.session is not None and self.session.dirty:
             if not messagebox.askyesno(
                 "尚未保存",
                 "还有尚未保存为 JSON 的修改，确定退出吗？",
-                parent=self,
+                parent=self, default=messagebox.NO
             ):
                 return
         try:

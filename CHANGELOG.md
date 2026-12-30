@@ -2,6 +2,25 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.6.1] - 2026-12-30
+
+### Added
+
+- 浅色 / 深色主题切换：设置页“外观”单选 + 侧边栏底部快捷按钮；切换立即生效并保存到 `settings.json`；首页、审校工作台、刷题 / 结果 / 预览窗口、设置页统一深色配色（`gui/theme.py` 的 `LIGHT` / `DARK` 色板与动态 `T.*` 令牌）。
+- `tests/test_theme.py` 与设置 `theme_mode` 校验测试；深色模式截图 `docs/images/dark-settings.png`。
+
+### Fixed
+
+- 设置页鼠标滚轮不生效：`ScrollArea` 为 Canvas 绑定滚轮，并在设置页 / 刷题内容区对全部子控件递归绑定 `<MouseWheel>`、Button-4/5。
+- 退出 / 结束 / 交卷 / 保存草稿 / 删除等确认框不再默认聚焦“是 / 确认”：统一设置 `default=NO`（`askyesnocancel` 为 `CANCEL`）。
+- 本地 AI 默认端口由 8080 改为 18080，避免与 Steam 等程序冲突；启动失败错误补充端口占用 / 显存 / 驱动排查提示。
+- AI 连接测试改用非 JSON 模式；AI 识别与测试提示加入 `/no_think`，关闭 Qwen3 思考模式，显著缩短等待时间（本机 Qwen3-8B Q4：2 题约 3 秒）。
+- 打包脚本成功后清理 `build/` 中间目录并打印正确可运行路径（该目录的 exe 只是中间产物，运行会提示缺少 python312.dll）；`ai-pack/` 中运行时与模型加入 `.gitignore`，打包时仅复制 README，避免把约 6GB 模型打进发布包。
+
+### Verified locally
+
+- 在 `ai-pack/` 安装并实测：llama.cpp b13810 CUDA 13.5 x64（`llama-server.exe` + `cudart` 运行库）+ `Qwen3-8B-Q4_K_M.gguf`（5.03GB）；本机 RTX 5060 Laptop 8GB 上服务启动约 4 秒，测试连接返回“连接成功”，AI 识别示例文档 2 题约 3 秒。
+
 ## [0.6.0] - 2026-12-30
 
 完整离线产品版本：v0.3 刷题引擎、v0.4 本地 AI 兜底、v0.5 OCR、v0.6 打包一起发布。
