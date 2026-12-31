@@ -21,7 +21,10 @@ import urllib.request
 from pathlib import Path
 
 from .ai import AIError
+from .logging_setup import get_logger
 from .storage import ai_pack_dir
+
+logger = get_logger(__name__)
 
 
 def is_service_up(base_url: str, timeout: float = 1.0) -> bool:
@@ -34,7 +37,8 @@ def is_service_up(base_url: str, timeout: float = 1.0) -> bool:
         request = urllib.request.Request(url, headers={"User-Agent": "lazyquiz/0.6"})
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return 200 <= getattr(response, "status", 200) < 300
-    except Exception:
+    except Exception as exc:
+        logger.debug("本地 AI 服务探测失败（%s）：%s", url, exc)
         return False
 
 
@@ -138,6 +142,7 @@ def ensure_local_server(
         )
 
     command = build_server_command(server, model, base_url)
+    logger.info("启动本地 AI 服务：%s（模型 %s，地址 %s）", server.name, model.name, base_url)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     try:
         process = subprocess.Popen(
@@ -147,12 +152,14 @@ def ensure_local_server(
             creationflags=flags,
         )
     except OSError as exc:
+        logger.warning("启动 llama-server 失败：%s", exc)
         raise AIError(f"无法启动 llama-server：{exc}") from exc
 
     deadline = time.time() + max(5.0, float(startup_timeout))
     while time.time() < deadline:
         if process.poll() is not None:
             _, port = _parse_host_port(base_url)
+            logger.warning("llama-server 启动后立即退出，退出码 %s（端口 %s）", process.returncode, port)
             raise AIError(
                 f"本地 AI 服务启动失败（退出码 {process.returncode}）。\n"
                 f"可能原因：接口端口 {port} 被其它程序占用、显存不足、模型 / 运行库不匹配或显卡驱动过旧。\n"
@@ -164,8 +171,9 @@ def ensure_local_server(
 
     try:
         process.terminate()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("终止超时的 llama-server 失败：%s", exc)
+    logger.warning("等待 llama-server 启动超时：%s", base_url)
     raise AIError(
         "等待本地 AI 服务启动超时。请检查显存是否足够（8B 4-bit 约需 6GB 显存），"
         "或先手动启动服务后重试。"

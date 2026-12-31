@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Fairy0019" }]
 keywords = ["education", "offline", "question-bank", "docx", "pdf", "study"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",

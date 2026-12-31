@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .diagnostics import Issue
 from .i18n import tr
+from .logging_setup import get_logger
 from .schema import (
     OBJECTIVE_TYPES,
     REFERENCE_TYPES,
@@ -18,6 +19,8 @@ from .schema import (
     validate_bank,
 )
 from .storage import safe_filename
+
+logger = get_logger(__name__)
 
 
 class BankImportError(ValueError):
@@ -154,13 +157,16 @@ def load_bank_file(path: str | Path) -> LoadedBank:
     try:
         data = json.loads(target.read_text(encoding="utf-8-sig"))
     except OSError as exc:
+        logger.warning("无法读取题库文件 %s：%s", target, exc)
         raise BankImportError(tr('无法读取文件：{0}', exc)) from exc
     except json.JSONDecodeError as exc:
+        logger.warning("题库 JSON 解析失败 %s：第 %s 行第 %s 列 %s", target, exc.lineno, exc.colno, exc.msg)
         raise BankImportError(
             tr('JSON 语法错误（第 {0} 行第 {1} 列）：{2}', exc.lineno, exc.colno, exc.msg)
         ) from exc
     issues = validate_bank(data)
     if issues:
+        logger.warning("题库校验未通过 %s：%s", target, issues[0].message)
         raise BankImportError(tr('题库校验未通过（{0} 个问题）：{1}', len(issues), issues[0].message), issues)
     return _bank_from_dict(target, data)
 
@@ -253,7 +259,8 @@ class BankLibrary:
         for existing in sorted(self.banks_dir.glob("*.json")):
             try:
                 existing_data = json.loads(existing.read_text(encoding="utf-8-sig"))
-            except Exception:
+            except Exception as exc:
+                logger.debug("导入题库去重时跳过无法解析的文件 %s：%s", existing.name, exc)
                 continue
             if _comparable(existing_data) == _comparable(data):
                 return existing

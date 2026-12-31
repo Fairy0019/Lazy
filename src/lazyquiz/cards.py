@@ -20,8 +20,11 @@ import sqlite3
 from pathlib import Path
 
 from .i18n import tr
+from .logging_setup import get_logger
 from .schema import REFERENCE_TYPES, TYPE_LABELS, question_key
 from .storage import resolve_data_dir
+
+logger = get_logger(__name__)
 
 DEFAULT_INTERVALS: tuple[int, ...] = (1, 3, 7, 15, 30)
 RATING_LABELS: dict[str, str] = {
@@ -254,8 +257,8 @@ class SubjectiveDeck:
     def close(self) -> None:
         try:
             self.conn.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("关闭主观题卡片数据库失败：%s", exc)
 
     def get(self, qkey: str) -> dict | None:
         row = self.conn.execute(

@@ -16,7 +16,10 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from .logging_setup import get_logger
 from .textnorm import clean_multiline, clean_text
+
+logger = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # Answer point splitting
@@ -189,11 +192,13 @@ def _extract_keywords_with_jieba(text: str) -> list[str]:
 
         # Keep the first-use "Building prefix dict..." log out of CLI/GUI output.
         jieba.setLogLevel(logging.ERROR)
-    except Exception:
+    except Exception as exc:
+        logger.warning("加载 jieba 关键词组件失败，将跳过关键词提示：%s", exc)
         return []
     try:
         tags = analyse.extract_tags(text, topK=14, allowPOS=_NOUN_POS)
-    except Exception:
+    except Exception as exc:
+        logger.warning("jieba 关键词提取失败：%s", exc)
         return []
     return [str(tag) for tag in tags]
 

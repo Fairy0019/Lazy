@@ -11,8 +11,11 @@ from . import __version__
 from .diagnostics import Issue
 from .documents import SUPPORTED_EXTENSIONS, UnsupportedFormatError
 from .documents.doc_convert import DocConversionError
+from .logging_setup import get_logger, setup_logging
 from .pipeline import ExtractionResult, extract_file
 from .schema import validate_bank
+
+logger = get_logger(__name__)
 
 _EXIT_OK = 0
 _EXIT_FATAL = 1
@@ -25,8 +28,8 @@ def _configure_stdio() -> None:
         if reconfigure is not None:
             try:
                 reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("重新配置标准输出编码失败：%s", exc)
 
 
 def _default_output_path(input_path: Path) -> Path:
@@ -79,6 +82,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         print(f"错误：{exc}", file=sys.stderr)
         return _EXIT_FATAL
     except Exception as exc:  # unexpected failure: still give a readable message
+        logger.exception("CLI 扫描 %s 时发生未预期错误", input_path)
         print(f"错误：处理 {input_path} 时出现意外问题：{exc}", file=sys.stderr)
         return _EXIT_FATAL
 
@@ -209,6 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    setup_logging()
     _configure_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)

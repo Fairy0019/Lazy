@@ -8,8 +8,11 @@ from pathlib import Path
 
 from .diagnostics import Issue
 from .documents import Document, load_document
+from .logging_setup import get_logger
 from .parser import parse_document
 from .schema import Bank, Question
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -76,5 +79,22 @@ def extract_file(
 ) -> ExtractionResult:
     """Load a ``.docx`` / ``.doc`` / ``.pdf`` file and extract its questions."""
 
-    document = load_document(path, ocr=ocr)
-    return extract_document(document, bank_name=bank_name)
+    try:
+        document = load_document(path, ocr=ocr)
+    except Exception:
+        logger.exception("读取文档失败：%s", path)
+        raise
+    try:
+        result = extract_document(document, bank_name=bank_name)
+    except Exception:
+        logger.exception("解析文档失败：%s", path)
+        raise
+    logger.info(
+        "解析文档完成：%s -> %d 题（客观 %d / 对照卡片 %d），提示 %d 条",
+        Path(path).name,
+        len(result.questions),
+        result.stats.get("objective_total", 0),
+        result.stats.get("reference_total", 0),
+        len(result.issues),
+    )
+    return result

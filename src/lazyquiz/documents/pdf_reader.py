@@ -9,9 +9,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..logging_setup import get_logger
 from ..textnorm import normalize_line
 from .ir import Block, Document, TableBlock, TextBlock
 from .ocr import merge_ocr_lines, ocr_available, recognize_image
+
+logger = get_logger(__name__)
 
 try:  # PyMuPDF >= 1.24 exposes the canonical ``pymupdf`` module name
     import pymupdf
@@ -27,14 +30,16 @@ def _page_tables(page) -> list[tuple[object, list[list[str]]]]:  # noqa: ANN001
         return []
     try:
         found = finder()
-    except Exception:
+    except Exception as exc:
+        logger.debug("PDF 表格检测失败，按普通文本读取：%s", exc)
         return []
     tables: list[tuple[object, list[list[str]]]] = []
     for table in getattr(found, "tables", []):
         try:
             raw_rows = table.extract()
             rect = pymupdf.Rect(table.bbox)
-        except Exception:
+        except Exception as exc:
+            logger.debug("跳过无法解析的 PDF 表格：%s", exc)
             continue
         rows = [
             [normalize_line("" if cell is None else str(cell)) for cell in row]
@@ -123,7 +128,8 @@ def read_pdf(path: str | Path, *, ocr: bool | str = "auto") -> Document:
             page_chars = 0
             try:
                 raw_blocks = page.get_text("blocks")
-            except Exception:
+            except Exception as exc:
+                logger.warning("读取 PDF 第 %s 页文本块失败：%s", page_no, exc)
                 raw_blocks = []
 
             for raw in raw_blocks:
@@ -162,6 +168,7 @@ def read_pdf(path: str | Path, *, ocr: bool | str = "auto") -> Document:
                             ocr_lines = recognize_image(pixmap.tobytes("png"))
                         except Exception as exc:
                             ocr_had_error = True
+                            logger.warning("第 %s 页 OCR 识别失败：%s", page_no, exc)
                             warnings.append(f"第 {page_no} 页 OCR 识别失败：{exc}")
                     else:
                         ocr_missing = True

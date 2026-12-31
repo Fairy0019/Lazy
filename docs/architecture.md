@@ -136,7 +136,7 @@ Word 的列表编号存在 `word/numbering.xml`，不在段落文本里。`parag
 ### 分层
 
 ```
-ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/app.py)
+ExtractionResult ──► ReviewSession (review.py) ──► LazyApp (gui/app.py + gui/review_page.py)
                       可编辑 Bank + 实时诊断                tkinter 控件与交互
 ```
 
@@ -147,13 +147,13 @@ ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/ap
   - 文档级问题（如扫描页提示）始终保留；
   - `blocking_errors()` 用 `validate_bank(..., allow_missing_answers=True)` 拦截会导致 JSON 不合法的结构错误（例如少于 2 个选项、选项文字为空）；缺答案允许保存为草稿；
   - `save()` 使用临时文件 + `replace` 原子写入，成功后清除 dirty 标记。
-- `gui/app.py` 是唯一界面代码：
+- `gui/app.py` 保留主窗口壳（初始化、DPI、样式、入口）；审校工作台逻辑由 `review_page.py` / `review_save.py` / `review_editor.py` / `reference_editor.py` 混入 `LazyApp`：
   - 左侧：概要卡片 + 待处理提示列表 + 题目列表（搜索 / 题型筛选 / 只看待处理）；
   - 右侧：空状态引导或题目编辑器（题型单选、章节、题干、选项与答案、解析）；
   - 后台扫描线程只通过 `queue.Queue` 回传结果，Tk 主线程用 `after` 轮询，避免跨线程操作控件；取消时递增 token，迟到的结果会被丢弃；
   - 所有编辑直接写入 `ReviewSession`，界面刷新做 180ms 防抖；过滤视图激活时重建题目列表，否则只更新当前行，避免打断输入；
   - 文本框使用 `wrap="char"`，避免中文长句被按“单词”换行时在标点后出现过早折行；
-  - 文件对话框 / 保存流程封装在 `_on_save` 中，便于测试时 mock 原生对话框。
+  - 文件对话框 / 保存流程封装在 `review_save.py` 的 `_on_save` 与校验 / 目标选择 / 写盘辅助方法中，便于测试时 mock 自绘对话框。
 
 ### 测试策略
 
@@ -167,7 +167,8 @@ ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/ap
 %APPDATA%/LazyQuiz/
 ├─ banks/*.json       本地题库（BankLibrary 管理，可混排客观题与对照卡片）
 ├─ history.db         SQLite（HistoryStore 客观题历史/错题 + SubjectiveDeck 对照卡片进度）
-└─ settings.json      AppSettings（AI 端点、默认题量、主题、主观题间隔 / 冲刺模式）
+├─ lazyquiz.log       运行日志（RotatingFileHandler，1MB × 4 轮转）
+└─ settings.json      AppSettings（AI 端点、默认题量、主题、主观题间隔 / 冲刺模式；在线 API Key 仍为明文）
 ```
 
 - `storage.py`：数据目录解析（`--data-dir` / `LAZYQUIZ_DATA_DIR` / 平台默认）、安全文件名、资源定位（示例、文档、图标、`ai-pack`）。
@@ -175,9 +176,9 @@ ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/ap
 - `history.py`：`attempts` + `attempt_items` 两张表（外键级联）；写入用 `with self.conn:` 包裹（失败整体回滚）；错题本 SQL 用 `ROW_NUMBER() OVER (PARTITION BY qkey ORDER BY id DESC)` 取每题最近一次作答，仅保留最近一次为错误的题，并统计历史累计答错次数。`qkey = sha1(type + stem + answer)[:20]`，修改答案后会被视为新题，旧错题不会串到新答案上。
 - `study.py`：`StudySession` 纯逻辑状态机——六种模式；`choose()` 处理单选替换、多选切换（考试与即时模式规则一致）；即时模式 `submit_answer()` 提交后锁定，考试 / 背题禁止提交；`finish()` 对考试判全部题（未作答计错），对即时模式只判已提交的题，背题不保存；限时考试使用绝对截止时间 `deadline_ts`，不因系统休眠 / 界面卡顿而延长。`pick_questions` / `sample_exam` 负责抽题。
 - `gui/study_window.py`：`StudyWindow` 用 `ScrollArea` + 卡片式选项展示题目；根据 `StudySession` 状态渲染选中 / 正确 / 错误 / 置灰样式；即时模式单选点击即交、多选需“确认作答”，快速 / 错题模式约 1 秒自动下一题；考试模式只记录选择，交卷 / 时间到统一判分；背题模式直接展示答案与解析。`ResultWindow` 提供得分、逐题结果与详情；`BankPreviewWindow` 只读预览题库。
-- `gui/study_pages.py`（`StudyPagesMixin`）：侧边栏导航与各学习页面（首页、组卷考试、题库管理、错题本、历史记录、设置）。所有页面与审校页共享同一个 `LazyApp` 根窗口，避免多 Tk 根进程 / 多窗口割裂。
+- `gui/study_pages.py`（`StudyPagesMixin`）：侧边栏导航与页面切换骨架，各学习页面分别拆在 `home_page.py` / `exam_page.py` / `banks_page.py` / `wrong_page.py` / `history_page.py` / `settings_page.py`；静态导航常量在 `page_constants.py`。所有页面与审校页共享同一个 `LazyApp` 根窗口，避免多 Tk 根进程 / 多窗口割裂。
 - 主题（v0.6.1）：`gui/theme.py` 保存 `LIGHT` / `DARK` 两套同名色板，颜色令牌通过模块全局变量暴露，其他 GUI 模块一律以 `T.BG` 等方式动态读取；切换时 `apply_theme()` 更新令牌并调用 `_rebuild_ui_for_theme()` 重建界面（保留 `ReviewSession` 与当前题目）。`theme_mode` 持久化在 `settings.json`。刷题窗口打开或文档扫描进行中时拒绝切换并提示，避免状态丢失。
-- 对话框安全默认值（v0.6.1）：所有 `askyesno` 显式 `default=NO`，`askyesnocancel` 显式 `default=CANCEL`，防止回车 / 空格误触确认。
+- 对话框与焦点（v0.9.1 / v1.0.0 起）：全部改用 `gui/dialogs.py` 自绘无焦点对话框与文件选择器（`takefocus=0`，不调用 `focus_set` / `focus_force`），不再使用系统 `messagebox` / `filedialog`，也不设置默认按钮。
 - 滚轮（v0.6.1）：`ScrollArea` 在构造时给 Canvas 绑定 `<MouseWheel>` / Button-4/5，设置页在全部子控件创建后调用 `bind_wheel()` 递归绑定；刷题窗口每次渲染后同样递归绑定。
 - 审校保存联动：完整题库默认保存到 `banks/` 并自动出现在题库列表；仍有待处理提示时只允许另存为草稿且拒绝直接写入 `banks/`，防止不完整题库被用于刷题。
 
@@ -235,10 +236,17 @@ ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/ap
   - **C 待巩固**：同一界面只加载 `needs_work` 卡片；
   - 自评 `不会 / 模糊 / 掌握`（或 `1/2/3`）写入 SQLite 并自动进入下一张；本次会话内已评卡片不重复记录；最后一张评完显示本组统计。无答案卡片显示提示但仍可自评；
   - 快捷键事件在顶层窗口处理；焦点在输入框内时普通空格 / 回车 / 数字照常输入，仅 `Ctrl+Enter` 揭晓答案。
-- `gui/app.py` 审校编辑器：`type` 单选扩展到 7 种，支持客观题 ↔ 对照卡片互相转换；对照卡片编辑区可编辑分类标签、参考答案、要点正文、关键词（`；` 分隔，`|` 表示同义写法），支持添加 / 删除要点、“重新提取要点/关键词”；无答案时只显示信息提示、不阻塞保存；左侧统计新增“对照卡”计数，题型筛选 / 搜索覆盖对照卡片。
+- `gui/review_editor.py` + `gui/reference_editor.py` 审校编辑器：`type` 单选扩展到 7 种，支持客观题 ↔ 对照卡片互相转换；对照卡片编辑区可编辑分类标签、参考答案、要点正文、关键词（`；` 分隔，`|` 表示同义写法），支持添加 / 删除要点、“重新提取要点/关键词”；无答案时只显示信息提示、不阻塞保存；左侧统计新增“对照卡”计数，题型筛选 / 搜索覆盖对照卡片。
 - `review.session_from_bank_file()` + 主观题页“编辑题库…”：把本地题库 JSON 通过 `load_bank_file()` 重新构造成 `ReviewSession` 并在审校工作台打开，解决“保存后才想补充无答案卡片”的后续编辑问题；保存覆盖原 JSON 后题库列表自动刷新，卡片进度因 `qkey` 不依赖答案而保持不变。
 - `reference_export.py`：纯函数 `export_markdown` / `export_html` / `export_text`；HTML 自包含打印 CSS、对题干 / 答案 / 关键词全部做 HTML 转义、带“打印 / 另存为 PDF”按钮（`@media print` 隐藏）。
 - 客观题隔离：首页练习 / 组卷考试只从 `OBJECTIVE_TYPES` 抽题；错题本与历史仍然是客观题模型，对照卡片进度只写入 `reference_cards` / `reference_reviews`。
+
+### 代码结构与日志（未发布重构）
+
+- `gui/app.py` 只保留主窗口壳（初始化、DPI 感知与跨屏重建、ttk 样式、入口）；审校工作台按职责拆到 `review_page.py`（加载 / 列表 / 筛选 / 编辑 / 关闭）、`review_save.py`（保存校验 / 草稿确认 / 目标选择 / 入库）、`review_editor.py`（客观题编辑器与编辑事件）、`reference_editor.py`（对照卡片 / cloze / numeric 编辑器），共用常量在 `review_constants.py`。
+- `gui/study_pages.py` 只保留 `StudyPagesMixin` 汇总（侧栏、页面切换、刷题启动、设置持久化辅助）；各页面拆到 `home_page.py`、`exam_page.py`、`banks_page.py`、`wrong_page.py`、`history_page.py`、`settings_page.py`，静态导航/模式常量在 `page_constants.py`；各长页面构建函数继续拆为卡片/字段级小方法。
+- `logging_setup.py`：`setup_logging(data_dir)` 在数据目录挂载 `RotatingFileHandler`（`lazyquiz.log`，1MB × 4）；`LazyApp` 启动与 CLI `main()` 调用。核心关键路径（settings / library / history / cards / ai / llama_runtime / pipeline / reference / documents）中所有会被容错的 `except Exception` 均补充 `logger.warning/debug/exception` 记录，不再静默 `pass`。
+- 兼容性：`lazyquiz.gui.app` 继续导出 `LazyApp`、`ReviewApp`、`main`、`TYPE_FILTERS`、`RADIO_TYPE_LABELS` 等旧名称；`lazyquiz.gui.study_pages` 继续导出 `NAV_ITEMS`、`PAGE_META`、`STUDY_MODE_CARDS`、`SIDEBAR_WIDTH_LABELS`。
 
 ## 打包（v0.6）
 
@@ -251,7 +259,7 @@ ExtractionResult ──► ReviewSession (review.py) ──► ReviewApp (gui/ap
 - `gui.main()` 对主循环异常写 `data_dir/crash.log` 并弹窗；`_on_close` 关闭自启动的 llama-server 与 SQLite 连接。
 - `.github/workflows/release.yml`：`workflow_dispatch` 或 `v*` 标签触发，在 windows-latest 上 `pip install -e ".[ocr,build]"` → 测试 → 构建 → 冒烟 → 上传 artifact，标签构建附加到 GitHub Release。
 
-## v1.0.0 additions
+## v1.0.x additions (1.0.0–1.0.3)
 
 - `src/lazyquiz/i18n.py` (+ `i18n_en.py`, `zh_hant_data.py`): UI localization (Simplified Chinese source, English dictionary, phrase + character conversion to Traditional Chinese), `tr(text, *args, **kwargs)`.
 - `src/lazyquiz/gui/dialogs.py`: self-drawn `MessageDialog`, `InputDialog` (subject picker), `FileDialog` (open/save with no auto-focused button), all modal dialogs keep focus on the dialog itself and restore the previous grab.

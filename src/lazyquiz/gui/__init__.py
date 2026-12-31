@@ -1,4 +1,4 @@
-"""Tkinter review workbench (v0.2) — no third-party GUI dependencies."""
+"""Tkinter GUI for LazyQuiz — review workbench, study pages and settings."""
 
 from .app import ReviewApp, main
 

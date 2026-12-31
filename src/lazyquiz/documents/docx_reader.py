@@ -18,7 +18,10 @@ from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
+from ..logging_setup import get_logger
 from .ir import Block, Document, TableBlock, TextBlock
+
+logger = get_logger(__name__)
 
 _CN_DIGITS = "零一二三四五六七八九"
 _ROMAN_TABLE = (
@@ -217,7 +220,8 @@ def read_docx(path: str | Path) -> Document:
     resolver: NumberingResolver | None = None
     try:
         resolver = NumberingResolver(word.part.numbering_part.element)
-    except Exception:
+    except Exception as exc:
+        logger.warning("解析 Word 自动编号失败，将不还原编号前缀：%s", exc)
         resolver = None
 
     blocks: list[Block] = []
@@ -230,7 +234,8 @@ def read_docx(path: str | Path) -> Document:
             style_name = ""
             try:
                 style_name = paragraph.style.name if paragraph.style is not None else ""
-            except Exception:
+            except Exception as exc:
+                logger.debug("读取段落样式名失败：%s", exc)
                 style_name = ""
 
             label = ""

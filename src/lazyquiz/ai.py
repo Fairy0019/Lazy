@@ -32,6 +32,7 @@ from typing import Any
 from .diagnostics import Issue
 from .documents import Document, load_document
 from .documents.ir import TableBlock, TextBlock
+from .logging_setup import get_logger
 from .parser import (
     RawOption,
     RawQuestion,
@@ -50,6 +51,8 @@ from .patterns import (
 from .pipeline import ExtractionResult
 from .schema import OBJECTIVE_TYPES, Bank, Question
 from .textnorm import clean_text, normalize_line
+
+logger = get_logger(__name__)
 
 SYSTEM_PROMPT = """你是一个严谨的题库录入助手。用户会给你一段中文题库文本（可能只是全文的一部分），请只提取其中的【单选题、多选题、判断题】，不要提取填空题、简答题、论述题、材料分析题等主观题。
 
@@ -131,19 +134,25 @@ def _post_json(url: str, payload: dict, api_key: str, timeout: float) -> dict:
     except urllib.error.HTTPError as exc:
         try:
             detail = exc.read().decode("utf-8", errors="replace")[:800]
-        except Exception:
+        except Exception as read_exc:
+            logger.debug("读取 AI HTTP 错误响应失败：%s", read_exc)
             detail = ""
+        logger.warning("AI 请求返回 HTTP %s：%s", exc.code, detail[:200])
         raise _HTTPStatus(exc.code, detail) from exc
     except urllib.error.URLError as exc:
         reason = getattr(exc, "reason", exc)
         if isinstance(reason, TimeoutError):
+            logger.warning("AI 请求超时：%s", url)
             raise AIError("AI 请求超时，请稍后重试或检查服务状态。") from exc
+        logger.warning("无法连接 AI 服务 %s：%s", url, reason)
         raise AIError(f"无法连接 AI 服务：{reason}") from exc
     except TimeoutError as exc:
+        logger.warning("AI 请求超时：%s", url)
         raise AIError("AI 请求超时，请稍后重试或检查服务状态。") from exc
     try:
         return json.loads(raw)
     except Exception as exc:
+        logger.warning("AI 服务返回非 JSON 内容（%d 字符）：%s", len(raw), raw[:200])
         raise AIError("AI 服务返回的不是合法 JSON：" + raw[:200]) from exc
 
 
@@ -220,6 +229,7 @@ def chat_completion(
     try:
         content = data["choices"][0]["message"]["content"]
     except Exception as exc:
+        logger.warning("AI 服务返回格式不符合预期：%s", type(data).__name__)
         raise AIError("AI 服务返回格式不符合预期（缺少 choices[0].message.content）。") from exc
     if isinstance(content, list):
         content = "".join(
@@ -249,14 +259,15 @@ def parse_json_content(text: str) -> Any:
         raw = fence.group(1).strip()
     try:
         return json.loads(raw)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("AI 返回内容不是纯 JSON，尝试截取 JSON 片段：%s", exc)
     for opener, closer in (("{", "}"), ("[", "]")):
         start, end = raw.find(opener), raw.rfind(closer)
         if start != -1 and end > start:
             try:
                 return json.loads(raw[start : end + 1])
-            except Exception:
+            except Exception as exc:
+                logger.debug("截取 JSON 片段解析失败（%s..%s）：%s", opener, closer, exc)
                 continue
     raise AIError("模型返回的内容不是合法 JSON：" + raw[:160])
 
@@ -451,6 +462,7 @@ def extract_questions_from_text(
             content = chat_completion(config, messages, max_tokens=config.max_tokens)
             data = parse_json_content(content)
         except AIError as exc:
+            logger.warning("AI 识别第 %d/%d 段失败：%s", index, len(chunks), exc)
             issues.append(
                 Issue(
                     code="ai_chunk_failed",

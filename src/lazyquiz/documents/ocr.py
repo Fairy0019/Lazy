@@ -13,6 +13,10 @@ import re
 import threading
 from pathlib import Path
 
+from ..logging_setup import get_logger
+
+logger = get_logger(__name__)
+
 
 class OCRUnavailableError(RuntimeError):
     """Raised when OCR is requested but RapidOCR is not installed."""
@@ -31,7 +35,8 @@ def ocr_available() -> bool:
         return False
     try:
         return importlib.util.find_spec("rapidocr_onnxruntime") is not None
-    except Exception:
+    except Exception as exc:
+        logger.debug("检测 OCR 组件失败：%s", exc)
         return False
 
 
@@ -113,6 +118,7 @@ def recognize_image(image: bytes | str | Path, *, min_score: float = 0.45) -> li
     try:
         result, _elapse = engine(image)
     except Exception as exc:
+        logger.warning("OCR 识别图像失败：%s", exc)
         raise OCRUnavailableError(f"OCR 识别失败：{exc}") from exc
     if not result:
         return []

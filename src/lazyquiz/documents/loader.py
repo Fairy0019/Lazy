@@ -6,10 +6,13 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from ..logging_setup import get_logger
 from .doc_convert import DocConversionError, convert_doc_to_docx
 from .docx_reader import read_docx
 from .ir import Document
 from .pdf_reader import read_pdf
+
+logger = get_logger(__name__)
 
 SUPPORTED_EXTENSIONS = (".docx", ".doc", ".pdf")
 
@@ -50,7 +53,10 @@ def load_document(path: str | Path, *, ocr: bool | str = "auto") -> Document:
         except DocConversionError:
             raise
         finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            try:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+            except Exception as exc:
+                logger.debug("清理 .doc 转换临时目录失败：%s", exc)
         document.metadata["converted_from"] = ".doc"
 
     document.source_path = str(original.resolve())

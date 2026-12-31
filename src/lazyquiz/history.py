@@ -7,6 +7,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from .logging_setup import get_logger
 from .storage import resolve_data_dir
 
 SCHEMA_SQL = """
@@ -64,6 +65,9 @@ def _decode_item(row: sqlite3.Row) -> dict:
     return item
 
 
+logger = get_logger(__name__)
+
+
 class HistoryStore:
     """Local history database; one connection used by the GUI thread."""
 
@@ -88,8 +92,8 @@ class HistoryStore:
     def close(self) -> None:
         try:
             self.conn.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("关闭历史数据库失败：%s", exc)
 
     def record_attempt(
         self,

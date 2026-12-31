@@ -225,6 +225,14 @@
 - 约束：无默认按钮、`takefocus=0`、不调用 `focus_set` / `focus_force`、不绑定 Enter/Space 默认确认、不移动鼠标；仅 Esc 取消。`focus_get()` 为对话框本身而非按钮。
 - 测试：GUI mocks 迁移至 `lazyquiz.gui.dialogs.*`；新增源码不变量测试禁止 `messagebox.` / `default=messagebox` / `focus_force` 回归；核心 203 passed / 2 skipped，GUI 通过。
 
+### 未发布 — 代码质量：拆分界面文件、收敛静默异常与日志（已完成，2026-12-31）
+
+- **拆分超大文件**：`gui/app.py` → 主窗口壳 + `review_page.py` / `review_save.py` / `review_editor.py` / `reference_editor.py` / `review_constants.py`；`gui/study_pages.py` → `StudyPagesMixin` 汇总 + `home_page.py` / `exam_page.py` / `banks_page.py` / `wrong_page.py` / `history_page.py` / `settings_page.py` / `page_constants.py`；保留旧导入路径兼容导出。
+- **拆分长函数**：设置页四张卡片、审校编辑器各区域、对照卡片字段、首页 / 组卷考试构建、`_setup_style`、审校保存流程均拆为职责单一的小方法。
+- **日志与异常可观测**：新增 `logging_setup.py`（`%APPDATA%\LazyQuiz\lazyquiz.log`，1MB × 4 轮转）；存储、解析、文档读取、AI、`llama_server` 启动等关键路径不再静默吞掉 `except Exception`，补充 warning / debug / exception 记录；新增 `tests/test_logging.py`。
+- **文档与元数据修正**：清理 README 前后矛盾，模块树 / 架构文档与代码一致；明确 AI 仅抽取客观题、API Key 明文保存（系统凭据存储与 AI 主观题抽取暂未实施）。
+- 测试：核心 **219 passed / 2 skipped**，GUI 冒烟通过，ruff 通过。
+
 ### 可扩展题型与离线理科题（v0.7 讨论记录，未排期）
 
 - **英语翻译 / 填空**：已经用 `translation` / `cloze` 纳入对照卡片框架——不需要新的判分引擎：题干显示原文，揭晓后直接对照参考译文 / 参考答案，支持关键词提示与自评；若未来要做逐空自动批改，可在 `cloze` 上引入确定性的多空答案数组（支持 `|` 等价答案与大小写 / 标点规范化），仍不需要模型。翻译的自动评分（BLEU / 相似度）对期末自测意义有限且容易误导，暂不做。

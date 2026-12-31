@@ -7,7 +7,10 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .cards import DEFAULT_INTERVALS, normalize_intervals
+from .logging_setup import get_logger
 from .textnorm import clean_text
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -99,7 +102,8 @@ class AppSettings:
             data = json.loads(target.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
             return cls()
-        except Exception:
+        except Exception as exc:
+            logger.warning("读取设置文件失败，将使用默认设置：%s（%s）", target, exc)
             return cls()
         return cls.from_dict(data)
 

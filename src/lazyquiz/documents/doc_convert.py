@@ -16,6 +16,10 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from ..logging_setup import get_logger
+
+logger = get_logger(__name__)
+
 
 class DocConversionError(RuntimeError):
     """Raised when a ``.doc`` file cannot be converted to ``.docx``."""
@@ -80,8 +84,8 @@ def _via_word_com(source: Path, target: Path, workdir: Path) -> Path:
         word.DisplayAlerts = 0
         try:
             word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("设置 Word AutomationSecurity 失败（继续只读转换）：%s", exc)
         document = word.Documents.Open(str(source.resolve()), ReadOnly=True)
         document.SaveAs2(str(target.resolve()), FileFormat=16)  # wdFormatDocumentDefault
     finally:
@@ -168,12 +172,13 @@ def convert_doc_to_docx(source: str | Path, out_dir: str | Path) -> Path:
             if result.exists() and result.stat().st_size > 0:
                 return result
         except Exception as exc:
+            logger.warning(".doc 转换后端 %s 失败：%s", backend.__name__, exc)
             errors.append(f"{backend.__name__}: {exc}")
             if target.exists():
                 try:
                     target.unlink()
-                except OSError:
-                    pass
+                except OSError as cleanup_exc:
+                    logger.debug("清理 .doc 转换残留文件失败：%s", cleanup_exc)
     raise DocConversionError(
         "无法把 .doc 转换为 .docx。请安装 Microsoft Word 或 LibreOffice 后重试。"
         f"（尝试详情：{'；'.join(errors)}）"
