@@ -168,10 +168,11 @@ ExtractionResult ──► ReviewSession (review.py) ──► LazyApp (gui/app.
 ├─ banks/*.json       本地题库（BankLibrary 管理，可混排客观题与对照卡片）
 ├─ history.db         SQLite（HistoryStore 客观题历史/错题 + SubjectiveDeck 对照卡片进度）
 ├─ lazyquiz.log       运行日志（RotatingFileHandler，1MB × 4 轮转）
-└─ settings.json      AppSettings（AI 端点、默认题量、主题、主观题间隔 / 冲刺模式；在线 API Key 仍为明文）
+└─ settings.json      AppSettings（AI 端点、默认题量、主题、主观题间隔 / 冲刺模式；在线 API Key 留空，存于系统凭据）
 ```
 
 - `storage.py`：数据目录解析（`--data-dir` / `LAZYQUIZ_DATA_DIR` / 平台默认）、安全文件名、资源定位（示例、文档、图标、`ai-pack`）。
+- `credentials.py`：在线 API Key 的系统凭据存储。Windows 通过 `ctypes` 调用 `advapi32!CredWriteW / CredReadW / CredDeleteW` 写入 Windows 凭据管理器（generic credential `LazyQuiz:online_api_key`），不写入 `settings.json`；`AppSettings.load/save` 支持注入 `CredentialStore`，首次加载自动迁移旧版明文并清理，清空密钥时删除系统凭据；非 Windows 或 API 失败时回退本机 `settings.json` 明文保存并记录警告，日志不包含密钥。
 - `library.py`：`BankLibrary.scan()` 返回有效题库与无效文件 + 问题列表；`import_json()` 校验后原子写入，相同内容返回已有文件、同名不同内容自动加数字后缀；`flatten_questions()` 为题目附加 `qkey`、`bank_name`、`bank_file` 并补全判断题选项。
 - `history.py`：`attempts` + `attempt_items` 两张表（外键级联）；写入用 `with self.conn:` 包裹（失败整体回滚）；错题本 SQL 用 `ROW_NUMBER() OVER (PARTITION BY qkey ORDER BY id DESC)` 取每题最近一次作答，仅保留最近一次为错误的题，并统计历史累计答错次数。`qkey = sha1(type + stem + answer)[:20]`，修改答案后会被视为新题，旧错题不会串到新答案上。
 - `study.py`：`StudySession` 纯逻辑状态机——六种模式；`choose()` 处理单选替换、多选切换（考试与即时模式规则一致）；即时模式 `submit_answer()` 提交后锁定，考试 / 背题禁止提交；`finish()` 对考试判全部题（未作答计错），对即时模式只判已提交的题，背题不保存；限时考试使用绝对截止时间 `deadline_ts`，不因系统休眠 / 界面卡顿而延长。`pick_questions` / `sample_exam` 负责抽题。
@@ -241,10 +242,11 @@ ExtractionResult ──► ReviewSession (review.py) ──► LazyApp (gui/app.
 - `reference_export.py`：纯函数 `export_markdown` / `export_html` / `export_text`；HTML 自包含打印 CSS、对题干 / 答案 / 关键词全部做 HTML 转义、带“打印 / 另存为 PDF”按钮（`@media print` 隐藏）。
 - 客观题隔离：首页练习 / 组卷考试只从 `OBJECTIVE_TYPES` 抽题；错题本与历史仍然是客观题模型，对照卡片进度只写入 `reference_cards` / `reference_reviews`。
 
-### 代码结构与日志（未发布重构）
+### 代码结构与日志（v1.0.4）
 
 - `gui/app.py` 只保留主窗口壳（初始化、DPI 感知与跨屏重建、ttk 样式、入口）；审校工作台按职责拆到 `review_page.py`（加载 / 列表 / 筛选 / 编辑 / 关闭）、`review_save.py`（保存校验 / 草稿确认 / 目标选择 / 入库）、`review_editor.py`（客观题编辑器与编辑事件）、`reference_editor.py`（对照卡片 / cloze / numeric 编辑器），共用常量在 `review_constants.py`。
 - `gui/study_pages.py` 只保留 `StudyPagesMixin` 汇总（侧栏、页面切换、刷题启动、设置持久化辅助）；各页面拆到 `home_page.py`、`exam_page.py`、`banks_page.py`、`wrong_page.py`、`history_page.py`、`settings_page.py`，静态导航/模式常量在 `page_constants.py`；各长页面构建函数继续拆为卡片/字段级小方法。
+- `credentials.py`：`CredentialStore` + `WindowsCredentialBackend`，系统凭据优先、失败回退 `settings.json`，并负责旧明文迁移 / 清除。
 - `logging_setup.py`：`setup_logging(data_dir)` 在数据目录挂载 `RotatingFileHandler`（`lazyquiz.log`，1MB × 4）；`LazyApp` 启动与 CLI `main()` 调用。核心关键路径（settings / library / history / cards / ai / llama_runtime / pipeline / reference / documents）中所有会被容错的 `except Exception` 均补充 `logger.warning/debug/exception` 记录，不再静默 `pass`。
 - 兼容性：`lazyquiz.gui.app` 继续导出 `LazyApp`、`ReviewApp`、`main`、`TYPE_FILTERS`、`RADIO_TYPE_LABELS` 等旧名称；`lazyquiz.gui.study_pages` 继续导出 `NAV_ITEMS`、`PAGE_META`、`STUDY_MODE_CARDS`、`SIDEBAR_WIDTH_LABELS`。
 
@@ -259,7 +261,7 @@ ExtractionResult ──► ReviewSession (review.py) ──► LazyApp (gui/app.
 - `gui.main()` 对主循环异常写 `data_dir/crash.log` 并弹窗；`_on_close` 关闭自启动的 llama-server 与 SQLite 连接。
 - `.github/workflows/release.yml`：`workflow_dispatch` 或 `v*` 标签触发，在 windows-latest 上 `pip install -e ".[ocr,build]"` → 测试 → 构建 → 冒烟 → 上传 artifact，标签构建附加到 GitHub Release。
 
-## v1.0.x additions (1.0.0–1.0.3)
+## v1.0.x additions (1.0.0–1.0.4)
 
 - `src/lazyquiz/i18n.py` (+ `i18n_en.py`, `zh_hant_data.py`): UI localization (Simplified Chinese source, English dictionary, phrase + character conversion to Traditional Chinese), `tr(text, *args, **kwargs)`.
 - `src/lazyquiz/gui/dialogs.py`: self-drawn `MessageDialog`, `InputDialog` (subject picker), `FileDialog` (open/save with no auto-focused button), all modal dialogs keep focus on the dialog itself and restore the previous grab.

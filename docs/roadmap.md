@@ -225,13 +225,20 @@
 - 约束：无默认按钮、`takefocus=0`、不调用 `focus_set` / `focus_force`、不绑定 Enter/Space 默认确认、不移动鼠标；仅 Esc 取消。`focus_get()` 为对话框本身而非按钮。
 - 测试：GUI mocks 迁移至 `lazyquiz.gui.dialogs.*`；新增源码不变量测试禁止 `messagebox.` / `default=messagebox` / `focus_force` 回归；核心 203 passed / 2 skipped，GUI 通过。
 
-### 未发布 — 代码质量：拆分界面文件、收敛静默异常与日志（已完成，2026-12-31）
+### v1.0.4 — 系统凭据存储、日志与代码质量（已完成，2026-12-31）
 
+- **系统凭据存储**：新增 `credentials.py`，在线 API Key 写入 Windows 凭据管理器（不写入 `settings.json`）；旧版明文首次加载自动迁移并清理；清空 Key 保存时删除系统凭据；非 Windows / 写入失败回退本机 `settings.json` 并记录警告。设置页增加存储位置提示与“清除密钥”按钮；`tests/test_credentials.py` 覆盖迁移 / 回退 / 清除 / 日志不泄露密钥。
 - **拆分超大文件**：`gui/app.py` → 主窗口壳 + `review_page.py` / `review_save.py` / `review_editor.py` / `reference_editor.py` / `review_constants.py`；`gui/study_pages.py` → `StudyPagesMixin` 汇总 + `home_page.py` / `exam_page.py` / `banks_page.py` / `wrong_page.py` / `history_page.py` / `settings_page.py` / `page_constants.py`；保留旧导入路径兼容导出。
 - **拆分长函数**：设置页四张卡片、审校编辑器各区域、对照卡片字段、首页 / 组卷考试构建、`_setup_style`、审校保存流程均拆为职责单一的小方法。
 - **日志与异常可观测**：新增 `logging_setup.py`（`%APPDATA%\LazyQuiz\lazyquiz.log`，1MB × 4 轮转）；存储、解析、文档读取、AI、`llama_server` 启动等关键路径不再静默吞掉 `except Exception`，补充 warning / debug / exception 记录；新增 `tests/test_logging.py`。
-- **文档与元数据修正**：清理 README 前后矛盾，模块树 / 架构文档与代码一致；明确 AI 仅抽取客观题、API Key 明文保存（系统凭据存储与 AI 主观题抽取暂未实施）。
-- 测试：核心 **219 passed / 2 skipped**，GUI 冒烟通过，ruff 通过。
+- **文档与元数据修正**：清理 README 前后矛盾，模块树 / 架构文档与代码一致；明确 Agent 完整版当前仍为 v1.0.3，AI 通道仅抽取客观题（AI 主观题抽取仍为可选、暂未实施）。
+- 版本号 **1.0.4**，发布包 `LazyQuiz-v1.0.4-windows-x64.zip`；测试核心 **228 passed / 2 skipped**，GUI 冒烟通过，ruff 通过。
+
+### 后续打包规划（待排期，Windows 优先）
+
+- **小体积基础便携版**：面向只需要核心离线功能的同学（导入 / 规则解析 / 审校 / 刷题 / 考试 / 错题本 / 历史 / 主观题卡片 / 设置），精简可选组件与字体 / AI 运行时，控制压缩包体积；便携数据存放方式在设计时再确定。
+- **功能较全版本**：保留 OCR、三套字体、全局字号 / 语言、日志以及本地 AI 识别运行时 / 模型分卷等完整增强；Agent 完整版分卷后续统一并入该版本更新，避免普通包过大。
+- **平台顺序**：先完善并稳定 Windows 功能与分发，再评估 macOS / Linux；当前暂不投入 macOS / Linux 打包适配。
 
 ### 可扩展题型与离线理科题（v0.7 讨论记录，未排期）
 

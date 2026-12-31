@@ -16,6 +16,7 @@ from tkinter import ttk
 
 from .. import __version__, i18n
 from ..cards import SubjectiveDeck
+from ..credentials import CredentialStore
 from ..history import HistoryStore
 from ..i18n import tr
 from ..library import BankLibrary
@@ -62,6 +63,7 @@ class LazyApp(
         smoke_test: bool = False,
         data_dir: str | Path | None = None,
         initial_page: str | None = None,
+        credential_store: CredentialStore | None = None,
     ) -> None:
         T.enable_dpi_awareness()
         super().__init__()
@@ -81,7 +83,13 @@ class LazyApp(
         self.library = BankLibrary(self.data_dir / "banks")
         self.history = HistoryStore(self.data_dir / "history.db")
         self.subjective_deck = SubjectiveDeck(self.data_dir / "history.db")
-        self.settings = AppSettings.load(self.data_dir / "settings.json")
+        self.credential_store = (
+            credential_store if credential_store is not None else CredentialStore()
+        )
+        self.settings = AppSettings.load(
+            self.data_dir / "settings.json",
+            credential_store=self.credential_store,
+        )
         i18n.set_language(self.settings.language)
         T.apply_theme(self.settings.theme_mode)
         T.set_font_family(self.settings.font_family)

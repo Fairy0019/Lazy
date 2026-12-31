@@ -221,7 +221,10 @@ class StudyPagesMixin(
 
     def _persist_settings(self) -> None:
         try:
-            self.settings.save(self.data_dir / "settings.json")
+            self.settings.save(
+                self.data_dir / "settings.json",
+                credential_store=getattr(self, "credential_store", None),
+            )
         except Exception as exc:
             logger.warning("保存设置失败：%s", exc)
 

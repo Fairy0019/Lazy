@@ -2,26 +2,32 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [1.0.4] - 2026-12-31
+
+### Added
+
+- **在线 API Key 系统凭据存储**：新增 `credentials.py`（标准库 `ctypes` 调用 Windows `advapi32!CredWriteW / CredReadW / CredDeleteW`），在线 API Key 保存到 **Windows 凭据管理器**（generic credential，目标 `LazyQuiz:online_api_key`），不再写入 `settings.json`。
+  - 旧版 `settings.json` 中的明文 Key 在首次加载时自动迁移到系统凭据并清除明文；系统凭据优先，残留明文会被清理；清空 Key 并保存时删除系统凭据。
+  - 非 Windows、凭据 API 不可用或写入失败时自动回退到本机 `settings.json` 明文保存并记录警告（错误日志不包含 Key 内容）。
+  - 设置页显示当前存储位置说明并新增“清除密钥”按钮；`AppSettings.load/save` 增加可选 `credential_store` 参数，旧调用与测试保持兼容。
+- **运行日志**：新增 `logging_setup.py`（`setup_logging(data_dir)`，`<data_dir>/lazyquiz.log`，1MB × 4 轮转），GUI 启动与 CLI `main()` 自动挂载；支持 `LAZYQUIZ_LOG_LEVEL` 调整级别。
+- **关键路径异常可观测**：设置 / 题库 / 历史 / 对照卡片 / 解析 / 文档读取（loader、`.doc` 转换、DOCX、PDF、OCR）/ AI / 本地 `llama-server` 中原本静默 `except Exception: pass` 的容错分支均补充 `logger.warning/debug/exception` 记录，并新增 `tests/test_logging.py` 覆盖日志写入、损坏设置 / 题库 / AI 返回的错误记录与静默异常不变量。
 
 ### Changed
 
 - **拆分超大界面文件**：`gui/app.py` 从约 2700 行缩减到主窗口壳（初始化、DPI 感知与跨屏重建、ttk 样式、入口），审校工作台拆到 `review_page.py`（加载 / 列表 / 筛选 / 编辑 / 关闭）、`review_save.py`（保存校验 / 草稿确认 / 目标选择 / 入库）、`review_editor.py`（客观题编辑器与编辑事件）、`reference_editor.py`（对照卡片 / cloze / numeric 编辑器），共用常量在 `review_constants.py`；`gui/study_pages.py` 从约 2400 行缩减为 `StudyPagesMixin` 汇总（侧栏、页面切换、刷题启动），各页面拆到 `home_page.py`、`exam_page.py`、`banks_page.py`、`wrong_page.py`、`history_page.py`、`settings_page.py`，静态导航 / 模式常量在 `page_constants.py`。原有 `lazyquiz.gui.app` / `lazyquiz.gui.study_pages` 的公开名称保持兼容导出。
-- **拆分长函数**：设置页按外观 / AI / 主观题间隔 / 数据卡片拆分；审校编辑器按页头 / 元信息 / 材料 / 题干 / 选项 / 解析 / 底部操作拆分；对照卡片编辑器按分类 / 参考答案 / 填空 / 数值 / 要点拆分；首页、组卷考试页、`_setup_style` 与审查保存流程（`_refresh_before_save` / `_check_save_blockers` / `_confirm_incomplete_save` / `_choose_save_target` / `_save_session_to` / `_add_saved_bank_note` / `_save_breakdown`）同样拆为职责单一的小方法。
-
-### Added
-
-- **运行日志**：新增 `logging_setup.py`（`setup_logging(data_dir)`，`<data_dir>/lazyquiz.log`，1MB × 4 轮转），GUI 启动与 CLI `main()` 自动挂载；支持 `LAZYQUIZ_LOG_LEVEL` 调整级别。
-- **关键路径异常可观测**：设置 / 题库 / 历史 / 对照卡片 / 解析 / 文档读取（loader、`.doc` 转换、DOCX、PDF、OCR）/ AI / 本地 `llama-server` 中原本静默 `except Exception: pass` 的容错分支均补充 `logger.warning/debug/exception` 记录，并新增 `tests/test_logging.py` 覆盖日志写入、损坏设置 / 题库 / AI 返回的错误记录与静默异常不变量。
+- **拆分长函数**：设置页按外观 / AI / 主观题间隔 / 数据卡片拆分；审校编辑器按页头 / 元信息 / 材料 / 题干 / 选项 / 解析 / 底部操作拆分；对照卡片编辑器按分类 / 参考答案 / 填空 / 数值 / 要点拆分；首页、组卷考试页、`_setup_style` 与审校保存流程（`_refresh_before_save` / `_check_save_blockers` / `_confirm_incomplete_save` / `_choose_save_target` / `_save_session_to` / `_add_saved_bank_note` / `_save_breakdown`）同样拆为职责单一的小方法。
+- **生成器版本号**：`schema.GENERATOR` 改为读取 `__version__`（当前 `lazyquiz 1.0.4`），示例与格式文档同步。
 
 ### Fixed
 
-- **文档与元数据一致性**：修正 README 中重复的 v1.0.3 说明、像素字号映射、Agent 完整版命名与模型分发说明、已知限制（AI 仅抽取客观题、API Key 明文）；`pyproject.toml` 开发状态改为 Production/Stable；更新 `docs/architecture.md` 中已过时的单文件界面 / 系统对话框描述与模块结构。
-- **未实现项明确说明**：AI 通道仍只抽取客观题（主观题 / 对照卡片由规则解析提取），在线 API Key 仍明文保存在本机 `settings.json`，README 已标注尚未接入系统凭据存储（计划中）。
+- **文档与元数据一致性**：修正 README 中重复的 v1.0.3 说明、像素字号映射、Agent 完整版命名与模型分发说明；`pyproject.toml` 开发状态改为 Production/Stable；更新 `docs/architecture.md` 中已过时的单文件界面 / 系统对话框描述与模块结构；明确 Agent 完整版当前仍为 v1.0.3，以及后续「小体积基础便携版 / 功能较全版本」的 Windows 优先规划。
+- **未实现项明确说明**：AI 通道仍只抽取客观题（主观题 / 对照卡片由规则解析提取）；系统凭据存储已在本版本实现。
 
 ### Tests
 
-- 核心测试 **219 passed, 2 skipped**（新增日志与异常不变量测试）；可选 GUI 集成测试通过；`ruff check src tests scripts` 通过。
+- 新增 `tests/test_credentials.py`（凭据读写 / 迁移 / 回退 / 清除 / 不泄露日志 / Windows 原生凭据往返）与 `tests/test_logging.py`；GUI 冒烟测试覆盖设置页凭据提示、保存到系统凭据、清除密钥与回读。
+- 核心测试 **228 passed, 2 skipped**（默认跳过 GUI 与 Word 可选集成测试）；可选 GUI 集成测试通过；`ruff check src tests scripts` 通过。
 
 ## [1.0.3] - 2026-12-30
 

@@ -307,13 +307,29 @@ class SettingsPageMixin:
             font=self._font(9),
             cursor="hand2",
         ).pack(side="left")
+        credential_store = getattr(self, "credential_store", None)
+        if credential_store is not None and credential_store.uses_system_store:
+            key_storage_text = tr(
+                'API Key 保存在 Windows 凭据管理器（系统凭据存储）中，不写入 settings.json。'
+            )
+        else:
+            key_storage_text = tr(
+                '当前系统不支持凭据管理器，API Key 将保存在本机 settings.json 中，请勿把该文件发给别人。'
+            )
         tk.Label(
             key_row,
-            text=tr('API Key 只保存在本机数据目录的 settings.json 中，请勿把该文件发给别人。'),
+            text=key_storage_text,
             bg=T.SURFACE,
             fg=T.MUTED,
             font=self._font(8),
         ).pack(side="left", padx=(px(self, 10), 0))
+        make_button(
+            key_row,
+            tr('清除密钥'),
+            self._clear_online_key,
+            kind="ghost",
+            size=8,
+        ).pack(side="left", padx=(px(self, 8), 0))
         test_online_row = tk.Frame(pad, bg=T.SURFACE)
         test_online_row.pack(fill="x", pady=(px(self, 2), 0))
         self.test_online_btn = make_button(
@@ -684,6 +700,11 @@ class SettingsPageMixin:
     def _toggle_online_key(self) -> None:
         self.online_key_entry.configure(show="" if self.show_key_var.get() else "*")
 
+    def _clear_online_key(self) -> None:
+        self.online_key_var.set("")
+        self.show_key_var.set(False)
+        self.online_key_entry.configure(show="*")
+
     def _open_folder_safe(self, folder: Path) -> None:
         try:
             open_folder(folder)
@@ -733,7 +754,10 @@ class SettingsPageMixin:
             dialogs.show_warning(tr('提示'), tr('已选择在线 API，请先填写 API Key。'), parent=self)
             return
         try:
-            settings.save(self.data_dir / "settings.json")
+            settings.save(
+                self.data_dir / "settings.json",
+                credential_store=getattr(self, "credential_store", None),
+            )
         except Exception as exc:
             dialogs.show_error(tr('保存失败'), tr('无法写入设置文件：{0}', exc), parent=self)
             return
@@ -846,7 +870,10 @@ class SettingsPageMixin:
         if not path:
             return
         try:
-            settings.save(self.data_dir / "settings.json")
+            settings.save(
+                self.data_dir / "settings.json",
+                credential_store=getattr(self, "credential_store", None),
+            )
             self.settings = settings
         except Exception as exc:
             logger.warning("AI 识别前保存设置失败：%s", exc)

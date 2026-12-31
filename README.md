@@ -6,7 +6,7 @@
 
 把老师发的 `.docx` / `.doc` / `.pdf` 题库，在**不联网**的情况下，变成可审校、可刷题的本地题库。
 
-> **v1.0.3（最新补丁）**：修正像素字体四档字号层级——**小 / 标准**正文 12px + 标题 24px；**大**字号正文 / 按钮 24px（8pt 微提示 12px）；**特大**字号正文 24px + 页标题 / 品牌 36px。其余同 v1.0.2：左侧栏固定为简体中文布局宽度，三语言切换不跳动；字体选项为 **系统默认（微软雅黑）/ 像素字体（建议用特大字号）/ Inter**。
+> **v1.0.4（最新）**：在线 API Key 改存 **Windows 凭据管理器**（旧版明文自动迁移并清理）；新增运行日志 `lazyquiz.log`、关键路径异常记录与模块拆分重构。其余同 v1.0.3：像素字体四档字号层级、三语言固定侧栏宽度、静态 Inter + Noto Sans SC 混合字体、Per-Monitor V2 DPI。
 >
 > **v1.0.1–v1.0.2**：Fusion Pixel 12px 升级（修复缺笔画、取消合成粗体、12px 整数网格）；Inter 改为静态 **Inter + Noto Sans SC** 混合字体（自带真粗体，中文不再回退宋体）；Windows Per-Monitor V2 DPI 感知；侧栏宽度固定。
 >
@@ -22,7 +22,7 @@
 - **面向非计算机专业同学**：一个窗口、八个页面；双击即用的 Windows 包；命令行只是给开发者和脚本用的附加入口。
 - **开源**：MIT 协议，欢迎贡献脱敏题库样本与解析规则。
 
-## 功能清单（v1.0.3）
+## 功能清单（v1.0.4）
 
 | 模块 | 能力 |
 |---|---|
@@ -47,7 +47,8 @@
 | **本地 AI 兜底（可选）** | 调用 OpenAI 兼容 `/chat/completions`：本地 llama-server / Ollama 或在线 API；“AI 识别文档…”入口；分块、失败续跑、逐段进度、取消；结果仍走同一套校验与人工审校。当前 AI 提示词只抽取客观题；主观题 / 对照卡片由规则解析提取 |
 | **OCR（可选）** | RapidOCR（ONNX，CPU 可跑）自动识别没有文字层的 PDF 页面；检测被识别为扫描页的页面并提示；`--no-ocr` 可关闭 |
 | **外观** | 浅色 / 深色模式一键切换（设置页“外观”或侧边栏底部按钮），立即生效并保存到本机设置；设置页支持鼠标滚轮滚动 |
-| **打包分发** | PyInstaller onedir + 图标 + 版本资源；`LazyQuiz-v1.0.3-windows-x64.zip`（普通包，含 OCR、jieba 词典与像素 / Inter 字体，不含大模型）；Release 另提供 Agent 完整版分卷（程序 + `ai-pack` 运行时 + Qwen3-8B 模型分卷）；GitHub Actions 构建与发布工作流 |
+| **在线 API Key 安全存储（v1.0.4）** | 设置页的在线 API Key 保存到 **Windows 凭据管理器**（系统凭据存储），不写入 `settings.json`；旧版明文 Key 首次加载时自动迁移并清除明文；不支持凭据管理器的系统回退到本机 `settings.json`；设置页提供“清除密钥”按钮；日志与错误信息不输出密钥 |
+| **打包分发** | PyInstaller onedir + 图标 + 版本资源；`LazyQuiz-v1.0.4-windows-x64.zip`（普通包，含 OCR、jieba 词典与像素 / Inter 字体，不含大模型）；Agent 完整版分卷当前仍为 v1.0.3（程序 + `ai-pack` 运行时 + Qwen3-8B 模型分卷，后续随功能版本同步）；GitHub Actions 构建与发布工作流 |
 
 | 首页 | 审校工作台 | 刷题 |
 |---|---|---|
@@ -59,16 +60,18 @@
 
 ### 方式 A：Windows 免安装包（推荐给同学）
 
-1. 下载 / 解压 `LazyQuiz-v1.0.3-windows-x64.zip`（完整离线包，约 200MB，已包含 OCR、jieba 离线词典与自带字体）。
+1. 下载 / 解压 `LazyQuiz-v1.0.4-windows-x64.zip`（完整离线包，约 200MB，已包含 OCR、jieba 离线词典与自带字体）。
 2. 双击 `LazyQuiz.exe`。**不要只把 exe 单独拿出去**，旁边的 `_internal` 文件夹是运行必需的。
 3. 数据保存在 `%APPDATA%\LazyQuiz`（题库、`history.db`、`settings.json`、`lazyquiz.log`），不写注册表，不联网。
 4. 未签名的 exe 可能触发 Windows SmartScreen：点“更多信息 → 仍要运行”。
 
-> 普通免安装包 `LazyQuiz-v1.0.3-windows-x64.zip` **不包含本地 AI 运行时与模型**（约 5.6GB，避免普通下载过大）；git 仓库源码同样不存放大模型。需要开箱即用的离线 AI 识别时，使用下方「方式 A2」的 **Agent 完整版分卷**；也可以自备 [ai-pack/README.md](ai-pack/README.md) 中的 `llama-server` + GGUF 模型，或在“设置”里填写已有 Ollama / llama-server / 在线 API 地址。
+> 普通免安装包 `LazyQuiz-v1.0.4-windows-x64.zip` **不包含本地 AI 运行时与模型**（约 5.6GB，避免普通下载过大）；git 仓库源码同样不存放大模型。需要开箱即用的离线 AI 识别时，使用下方「方式 A2」的 **Agent 完整版分卷**；也可以自备 [ai-pack/README.md](ai-pack/README.md) 中的 `llama-server` + GGUF 模型，或在“设置”里填写已有 Ollama / llama-server / 在线 API 地址。
 
 ### 方式 A2：Agent 完整离线版（GitHub Release 分卷下载）
 
 由于 GitHub Release 单个文件限制 2GB，Agent 完整版把 8B 模型拆成 3 个分卷，与程序包一起放在 [v1.0.3 Release](https://github.com/Fairy0019/Lazy/releases/tag/v1.0.3)：
+
+> 注意：Agent 完整版当前停留在 **v1.0.3**，不包含 v1.0.4 的凭据存储、日志与重构更新；v1.0.4 的普通包已包含全部核心功能（规则解析、OCR、审校、刷题、主观题等）。后续将统一规划「小体积基础便携版」与「功能较全版本」两档分发。
 
 | 文件 | 内容 |
 |---|---|
@@ -123,7 +126,7 @@ lazyquiz gui --help
 4. **开始练习（客观题）**：首页选择题库、章节（全部章节或某一章）与模式（快速 / 顺序 / 随机 / 错题 / 背题），右上角设置本次题量（0 = 全部）。快速练习选择即判并约 1 秒后自动进入下一题；多选需要点“确认作答”。主观题不会混入客观题练习、考试、错题本或历史统计。
 5. **组卷考试**：左侧多选题库（Ctrl 多选），右侧勾选题型、选择题型对应的章节、题量、时长（0 = 不限时）→ “开始考试”。交卷或时间到统一判分，未作答计错并进入错题本。
 6. **错题本 / 历史记录**：错题本可按题库 / 章节筛选，列出最近一次作答错误的客观题，做对后自动移出，可一键重练当前筛选出的错题；历史记录双击查看逐题详情。
-7. **设置**：顶部“外观”可切换浅色 / 深色模式（侧边栏底部也有“切换到深色 / 浅色模式”快捷按钮）、界面字号（小 / 标准 / 大 / 特大）、**界面字体**（系统默认微软雅黑 / 像素字体 Fusion Pixel / OpenCode 同款 Inter）与**界面语言**（简体中文 / English / 繁體中文），均立即生效并记住选择；下方配置本地 AI、在线 API（可选）、主观题复习间隔 / 冲刺模式与数据目录，页面内容可用鼠标滚轮滚动。
+7. **设置**：顶部“外观”可切换浅色 / 深色模式（侧边栏底部也有“切换到深色 / 浅色模式”快捷按钮）、界面字号（小 / 标准 / 大 / 特大）、**界面字体**（系统默认微软雅黑 / 像素字体 Fusion Pixel / OpenCode 同款 Inter）与**界面语言**（简体中文 / English / 繁體中文），均立即生效并记住选择；下方配置本地 AI、在线 API（可选；API Key 存 Windows 凭据管理器，可一键清除输入）、主观题复习间隔 / 冲刺模式与数据目录，页面内容可用鼠标滚轮滚动。
 
 > 关闭练习、交卷、退出、删除、覆盖文件等确认框，以及打开 / 保存 JSON、选择科目等弹窗，均为 LazyQuiz 自绘界面：不使用系统 messagebox 与系统文件对话框，不指定默认按钮，不调用 `focus_set` / `focus_force`，按钮 `takefocus=0`；打开弹窗时不会把光标 / 焦点移到“是(Y)”“否(N)”或“保存(S)”，需要鼠标明确点击按钮。
 
@@ -196,7 +199,7 @@ lazyquiz gui --help
     "subject": "",
     "description": "",
     "source_file": "原文件名.docx",
-    "generator": "lazyquiz 1.0.3"
+    "generator": "lazyquiz 1.0.4"
   },
   "questions": [
     {
@@ -311,7 +314,7 @@ Windows 打包：
 .\.venv\Scripts\python scripts\build_windows.py          # 含 OCR；--no-ocr 生成精简包；--skip-zip 不压缩
 # 输出：
 #   dist\LazyQuiz\LazyQuiz.exe
-#   dist\LazyQuiz-v1.0.3-windows-x64.zip
+#   dist\LazyQuiz-v1.0.4-windows-x64.zip
 ```
 
 - 打包为 PyInstaller `--onedir --windowed`，含图标、版本资源、示例题库、文档、自带字体（`assets/fonts`：Fusion Pixel 12px + Inter Hybrid Regular/Bold）、`ai-pack/README.md`、OCR 模型/运行库与 jieba 离线词典数据；本地 `ai-pack` 中的大型运行时与模型文件不会被打进压缩包（仅复制说明文件），成功构建后自动清理 `build\` 中间目录。
@@ -325,16 +328,16 @@ Windows 打包：
 - 关键路径（设置 / 题库 / 历史 / 解析 / 文档读取 / AI / 本地 llama-server）中原本静默忽略的异常现在会记录到 `%APPDATA%\LazyQuiz\lazyquiz.log`（自动轮转 1MB × 4），便于排查问题；UI 层仍按原有方式给出错误提示。
 - `.doc` 转换通过本机安装的 Word / LibreOffice 完成。
 - AI 识别只在用户主动点击时触发：默认连接本机地址；选择在线 API 时会先弹窗确认，并只把所选文档文字发送到用户填写的服务商。
-- API Key 仅保存在本机 `settings.json`（明文），请勿把该文件分享给他人。
+- 在线 API Key 保存在 Windows 凭据管理器（系统凭据存储）中，不写入 `settings.json`；在未提供凭据管理器的系统上回退到本机 `settings.json`，请勿把这些文件分享给他人。
 
-## 已知限制（v1.0.3）
+## 已知限制（v1.0.4）
 
 - 本地 AI 可使用 Release 的 Agent 完整版分卷（程序 + 运行时 + 3 个模型分卷）、自备 `llama-server` / Ollama，或使用在线 API；git 仓库源码与普通安装包不含大模型。低配电脑建议仅用规则 + OCR，或在线 API；本地 AI 建议 8GB 显存独显。当前 AI 通道只抽取客观题，不抽取主观题 / 对照卡片。
 - OCR 为尽力而为：清晰扫描件效果较好，复杂版面、手写、公式与图片型选项可能出错，需要人工审校。
 - 提供浅色 / 深色两种界面主题（不支持跟随系统自动切换）；仅提供 Windows 打包（源码可在其它桌面系统运行）。
 - 主观题 / 对照卡片不做自动判分：关键词提示只是字面匹配（不识别语义近义，同义写法需在审校中用 `|` 配置），评分始终由你自评；要点自动拆分和 jieba 关键词提取是保守的辅助，可在审校中修改。
 - 翻译 / 通用对照 / 主观题不做自动判分（直接对照 + 自评；关键词仅作字面提示）；`cloze` 在配置了 `blanks` 时支持逐空确定性自动批改，`numeric` 支持绝对误差 / 公差 / 单位自动批改，其余题型仍自评。不支持除 `.docx` / `.doc` / `.pdf` 外的输入格式。
-- 在线 API Key 目前明文保存在本机 `%APPDATA%\LazyQuiz\settings.json`（尚未接入系统凭据存储，计划中）；请勿把该文件分享给他人。内存占用随题库大小增长（万题级无压力）。
+- 在线 API Key 在 Windows 上保存于系统凭据管理器（Credential Manager）；旧版 `settings.json` 中的明文 Key 会在首次加载时自动迁移并清除。非 Windows 系统回退为 `settings.json` 明文保存。内存占用随题库大小增长（万题级无压力）。
 
 ## License
 

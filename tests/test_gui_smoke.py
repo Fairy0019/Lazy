@@ -51,11 +51,37 @@ def _make_docx(path: Path) -> Path:
 
 
 def test_gui_review_then_study_flow(tmp_path: Path):
+    from lazyquiz.credentials import CredentialStore
     from lazyquiz.gui.app import LazyApp
     from lazyquiz.schema import validate_bank
 
+    class _MemoryCredentialBackend:
+        name = "memory"
+
+        def __init__(self) -> None:
+            self.values: dict[str, str] = {}
+
+        def available(self) -> bool:
+            return True
+
+        def read(self, target: str) -> str | None:
+            return self.values.get(target)
+
+        def write(self, target: str, username: str, secret: str) -> bool:
+            self.values[target] = secret
+            return True
+
+        def delete(self, target: str) -> bool:
+            self.values.pop(target, None)
+            return True
+
+    credential_backend = _MemoryCredentialBackend()
     source = _make_docx(tmp_path / "gui_test.docx")
-    app = LazyApp(initial_path=source, data_dir=tmp_path / "data")
+    app = LazyApp(
+        initial_path=source,
+        data_dir=tmp_path / "data",
+        credential_store=CredentialStore(credential_backend),
+    )
     try:
         deadline = time.time() + 30
         while app.session is None and time.time() < deadline:
@@ -407,6 +433,24 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         app.font_scale_var.set("1.1")
         assert app._collect_settings_from_ui().font_scale == 1.1
         app.font_scale_var.set("1.0")
+
+        # v1.0.4: online API key is stored in system credentials, not settings.json.
+        assert any("凭据管理器" in text for text in _label_texts(app.pages["settings"]))
+        app.online_key_var.set("sk-gui-smoke")
+        app.ai_backend_var.set("online")
+        with mock.patch("lazyquiz.gui.dialogs.show_info") as saved_settings_info:
+            app._on_save_settings()
+        assert saved_settings_info.called
+        assert credential_backend.values.get("LazyQuiz:online_api_key") == "sk-gui-smoke"
+        saved_settings = json.loads((app.data_dir / "settings.json").read_text(encoding="utf-8"))
+        assert saved_settings["online_api_key"] == ""
+        app._clear_online_key()
+        assert app.online_key_var.get() == ""
+        app.ai_backend_var.set("local")
+        with mock.patch("lazyquiz.gui.dialogs.show_info") as saved_settings_info:
+            app._on_save_settings()
+        assert saved_settings_info.called
+        assert credential_backend.values == {}
 
         # v1.0.0 appearance: global font family + language switching.
         assert app.font_family_var.get() == "system"
