@@ -643,6 +643,34 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert saved_bank["questions"][1]["reference_answer"] == "补充后的参考答案。"
         assert "options" not in saved_bank["questions"][1]
 
+        # Calculus question generator page (deterministic local templates).
+        app.show_page("generator")
+        app.update()
+        assert len(app._generated_questions) == 5
+        assert len(app.generator_tree.get_children()) == 5
+        app.generator_topic_var.set("极限")
+        app.generator_count_var.set("3")
+        app._on_generate_questions()
+        app.update()
+        assert len(app._generated_questions) == 3
+        assert all("极限" in q["chapter"] for q in app._generated_questions)
+        assert all(q["type"] == "single" and len(q["options"]) == 4 for q in app._generated_questions)
+        assert str(app.generator_start_btn.cget("state")) == "normal"
+        with mock.patch.object(app, "_start_study") as start_study:
+            app._on_start_generated_practice()
+        assert start_study.called
+        started_questions = start_study.call_args.args[0]
+        assert len(started_questions) == 3
+        assert all(q["type"] == "single" for q in started_questions)
+        fake_dialog.result = "高数出题练习"
+        with (
+            mock.patch("lazyquiz.gui.dialogs.InputDialog", return_value=fake_dialog),
+            mock.patch("lazyquiz.gui.dialogs.show_info") as save_generated_info,
+        ):
+            app._on_save_generated_bank()
+        assert save_generated_info.called
+        assert any(bank.name == "高数出题练习" for bank in app.banks)
+
         # Backup export and restore through the settings page handlers.
         app.show_page("settings")
         app.update()

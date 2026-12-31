@@ -10,6 +10,7 @@
 - **审校批量操作**：题目列表支持 Ctrl / Shift 多选与「全选当前列表」；支持批量修改章节、批量修改题型（转换前确认风险）与批量确认建议提示（自动跳过仍有内容问题的题目）。
 - **诊断信息导出**：新增 `support.py`，导出应用版本 / 平台 / 题库与历史统计 / 设置摘要 / 日志末尾，自动隐藏 API Key、Authorization、Bearer 与 `sk-*` 字符串。
 - **学习侧收尾**：错题本支持按题干 / 题库 / 章节 / 选项 / 答案搜索；历史记录支持按题库 / 模式 / 日期搜索；设置页「清空学习记录…」可清空刷题历史、错题与主观题进度（保留题库与设置，清空前自动备份）。
+- **高数出题练习（试点）**：新增 `generator.py` 与 `generator_page.py`（侧边栏「出题练习」）。使用确定性模板生成单项选择题：极限（有理式 0/0 型、x→∞ 有理式）、导数与微分（多项式求导、切线斜率）、定积分（多项式定积分）；每题给出可验证的正确答案与解析，不调用 AI。支持知识点筛选、1–30 题随机预览、直接开始快速练习（自动判分并进入历史 / 错题本）以及「保存为题库…」加入本地题库。
 
 ### Fixed
 
@@ -19,7 +20,7 @@
 
 ### Tests
 
-- 新增 `tests/test_backup.py`、`tests/test_support.py` 与解析 / 审校 / 学习侧回归测试；核心测试 **248 passed, 2 skipped**（默认跳过 GUI 与 Word 可选集成测试）；可选 GUI 集成测试通过；`ruff check src tests scripts` 通过。
+- 新增 `tests/test_backup.py`、`tests/test_support.py`、`tests/test_generator.py` 与解析 / 审校 / 学习侧回归测试；核心测试 **257 passed, 2 skipped**（默认跳过 GUI 与 Word 可选集成测试）；可选 GUI 集成测试通过；`ruff check src tests scripts` 通过。
 
 ## [1.0.4] - 2026-12-31
 

@@ -172,6 +172,7 @@ ExtractionResult ──► ReviewSession (review.py) ──► LazyApp (gui/app.
 └─ settings.json      AppSettings（AI 端点、默认题量、主题、主观题间隔 / 冲刺模式；在线 API Key 留空，存于系统凭据）
 ```
 
+- `generator.py`：确定性离线出题模板（高数试点）。每模板由随机参数计算题干、正确答案与解析，统一输出单选 `Question` 字典（4 个不重复选项）；`questions_to_bank_dict()` 可转成 schema 合法题库。无 LLM 调用，答案可验证。
 - `backup.py`：`export_backup()` 打包 manifest + 有效题库 + SQLite 快照 + 脱敏设置（API Key 不入包）；`inspect_backup()` 校验 manifest / 路径 / 题库 / SQLite 完整性；`restore_backup()` 先创建安全备份再原子替换题库与数据库，设置恢复时清空 API Key 字段（系统凭据不受影响）。`support.py` 导出诊断 JSON 并脱敏日志。
 - `storage.py`：数据目录解析（`--data-dir` / `LAZYQUIZ_DATA_DIR` / 平台默认）、安全文件名、资源定位（示例、文档、图标、`ai-pack`）。
 - `credentials.py`：在线 API Key 的系统凭据存储。Windows 通过 `ctypes` 调用 `advapi32!CredWriteW / CredReadW / CredDeleteW` 写入 Windows 凭据管理器（generic credential `LazyQuiz:online_api_key`），不写入 `settings.json`；`AppSettings.load/save` 支持注入 `CredentialStore`，首次加载自动迁移旧版明文并清理，清空密钥时删除系统凭据；非 Windows 或 API 失败时回退本机 `settings.json` 明文保存并记录警告，日志不包含密钥。

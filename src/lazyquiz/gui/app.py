@@ -516,6 +516,7 @@ class LazyApp(
             "home": self._build_home_page,
             "subjective": self._build_subjective_page,
             "exam": self._build_exam_page,
+            "generator": self._build_generator_page,
             "banks": self._build_banks_page,
             "wrong": self._build_wrong_page,
             "history": self._build_history_page,
@@ -683,7 +684,7 @@ def main(argv: list[str] | None = None) -> int:
         description=tr('LazyQuiz 离线题库与刷题助手：文档审校导入、刷题、错题本、模拟考试。'),
     )
     parser.add_argument("input", nargs="?", help=tr('启动时自动打开的文档（.docx / .doc / .pdf）'))
-    parser.add_argument("--page", choices=["home", "subjective", "exam", "banks", "wrong", "history", "review", "settings"], default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--page", choices=["home", "subjective", "exam", "generator", "banks", "wrong", "history", "review", "settings"], default=None, help=argparse.SUPPRESS)
     parser.add_argument("--data-dir", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--diagnose-out", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--version", action="version", version=f"lazyquiz {__version__}")

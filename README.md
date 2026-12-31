@@ -8,7 +8,7 @@
 
 > **v1.0.4（最新）**：在线 API Key 改存 **Windows 凭据管理器**（旧版明文自动迁移并清理）；新增运行日志 `lazyquiz.log`、关键路径异常记录与模块拆分重构。其余同 v1.0.3：像素字体四档字号层级、三语言固定侧栏宽度、静态 Inter + Noto Sans SC 混合字体、Per-Monitor V2 DPI。
 >
-> **开发中（main 分支，未发布）**：解析鲁棒性修复（失效 DOCX 关系自动修复、同段全角选项与 `【答案】B。解析` 解析）；设置页「导出 / 导入备份」（ZIP 含题库、历史与脱敏设置，不含 API Key）；审校批量操作（Ctrl / Shift 多选、批量改章节 / 题型、批量确认建议提示）；导出脱敏诊断信息；错题本 / 历史搜索；清空学习记录（自动安全备份）。计划随下一版本发布。
+> **开发中（main 分支，未发布）**：解析鲁棒性修复（失效 DOCX 关系自动修复、同段全角选项与 `【答案】B。解析` 解析）；设置页「导出 / 导入备份」（ZIP 含题库、历史与脱敏设置，不含 API Key）；审校批量操作（Ctrl / Shift 多选、批量改章节 / 题型、批量确认建议提示）；导出脱敏诊断信息；错题本 / 历史搜索；清空学习记录（自动安全备份）；新增「出题练习」高数确定性模板试点（极限 / 导数与微分 / 定积分，预览、开始练习、保存为题库）。计划随下一版本发布。
 >
 > **v1.0.1–v1.0.2**：Fusion Pixel 12px 升级（修复缺笔画、取消合成粗体、12px 整数网格）；Inter 改为静态 **Inter + Noto Sans SC** 混合字体（自带真粗体，中文不再回退宋体）；Windows Per-Monitor V2 DPI 感知；侧栏宽度固定。
 >
@@ -253,6 +253,7 @@ src/lazyquiz/
   schema.py           数据模型、JSON 校验、稳定题目 key
   pipeline.py         文件 → 结果（bank + 提示）
   review.py           审校会话模型（不依赖 Tk）
+  generator.py        确定性离线出题模板（高数试点：极限 / 导数与微分 / 定积分）
   storage.py          用户数据目录 / 路径工具
   backup.py           全部数据备份 / 恢复（ZIP、SQLite 快照、恢复前安全备份）
   support.py          诊断信息导出（版本 / 数据统计 / 日志末尾，自动脱敏）
@@ -278,6 +279,7 @@ src/lazyquiz/
     settings_page.py  设置页（外观 / 字体 / 语言 / AI / 间隔 / 数据）
     page_constants.py 导航 / 页面元数据 / 模式卡片常量
     review_constants.py 审校题型筛选与单选项常量
+    generator_page.py 出题练习页（知识点 / 题量 / 预览 / 开始练习 / 保存为题库）
     study_pages.py    StudyPagesMixin 汇总（侧栏 / 页面切换 / 刷题启动）
     subjective_pages.py 主观题页面（卡片列表 / 待巩固 / 导出）
     subjective_window.py A 浏览 / B 回忆自评 / C 待巩固卡片窗口

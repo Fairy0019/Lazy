@@ -21,6 +21,7 @@ from . import dialogs
 from . import theme as T
 from .banks_page import BanksPageMixin
 from .exam_page import ExamPageMixin
+from .generator_page import GeneratorPageMixin
 from .history_page import HistoryPageMixin
 from .home_page import HomePageMixin
 from .page_constants import (  # noqa: F401  (re-exported for tests/back-compat)
@@ -47,6 +48,7 @@ logger = get_logger(__name__)
 class StudyPagesMixin(
     HomePageMixin,
     ExamPageMixin,
+    GeneratorPageMixin,
     BanksPageMixin,
     WrongPageMixin,
     HistoryPageMixin,
@@ -191,6 +193,7 @@ class StudyPagesMixin(
             "home": self._refresh_home_page,
             "subjective": self._refresh_subjective_page,
             "exam": self._refresh_exam_page,
+            "generator": self._refresh_generator_page,
             "banks": self._refresh_banks_page,
             "wrong": self._refresh_wrong_page,
             "history": self._refresh_history_page,
