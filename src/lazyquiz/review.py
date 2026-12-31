@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 from .diagnostics import Issue
@@ -254,6 +255,65 @@ class ReviewSession:
 
     def is_acknowledged(self, index0: int) -> bool:
         return index0 in self._acknowledged
+
+    def advisory_acknowledgeable(self) -> list[int]:
+        """Indexes whose advisory notes can be acknowledged in one batch.
+
+        Questions with unresolved content issues (missing answer, bad options,
+        ...) are deliberately excluded: their advisory notes should stay visible
+        until the content is fixed.
+        """
+
+        return [
+            index0
+            for index0 in range(len(self.bank.questions))
+            if self.has_advisory(index0) and not self.has_content_issues(index0)
+        ]
+
+    def acknowledge_all_advisories(self) -> int:
+        """Acknowledge all currently eligible advisory notes; return count."""
+
+        candidates = self.advisory_acknowledgeable()
+        for index0 in candidates:
+            self.acknowledge(index0)
+        return len(candidates)
+
+    # -- batch editing helpers (used by the GUI) ---------------------------
+
+    def set_chapter_for(self, indexes: Iterable[int], chapter: str) -> int:
+        """Set the chapter on selected questions; return number changed."""
+
+        cleaned = str(chapter or "").strip()
+        changed = 0
+        seen: set[int] = set()
+        for index0 in indexes:
+            if index0 in seen or not 0 <= index0 < len(self.bank.questions):
+                continue
+            seen.add(index0)
+            question = self.bank.questions[index0]
+            if question.chapter != cleaned:
+                question.chapter = cleaned
+                changed += 1
+        if changed:
+            self.dirty = True
+        return changed
+
+    def change_type_for(self, indexes: Iterable[int], new_type: str) -> int:
+        """Switch the type of selected questions; return number changed."""
+
+        if new_type not in TYPES:
+            return 0
+        changed = 0
+        seen: set[int] = set()
+        for index0 in indexes:
+            if index0 in seen or not 0 <= index0 < len(self.bank.questions):
+                continue
+            seen.add(index0)
+            if self.bank.questions[index0].type == new_type:
+                continue
+            self.change_type(index0, new_type)
+            changed += 1
+        return changed
 
     def question_has_issues(self, index0: int) -> bool:
         return bool(self.issues_for(index0))

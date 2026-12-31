@@ -24,6 +24,8 @@ from ..storage import example_path
 from . import dialogs
 from . import theme as T
 from .review_constants import (
+    RADIO_TYPE_LABELS,
+    TYPE_KEYS,
     _type_filter_labels,
     _type_filter_value,
 )
@@ -232,7 +234,7 @@ class ReviewPageMixin(ReviewSaveMixin):
     def _build_questions_card(self, parent) -> None:
         card = self._card(parent)
         card.grid(row=2, column=0, sticky="nsew")
-        card.grid_rowconfigure(2, weight=1)
+        card.grid_rowconfigure(3, weight=1)
         card.grid_columnconfigure(0, weight=1)
 
         head = tk.Frame(card, bg=T.SURFACE)
@@ -279,12 +281,34 @@ class ReviewPageMixin(ReviewSaveMixin):
         )
         self.only_flagged_check.grid(row=1, column=0, columnspan=3, sticky="w", pady=(self._px(4), 0))
 
+        batch_row = tk.Frame(card, bg=T.SURFACE)
+        batch_row.grid(row=2, column=0, sticky="ew", padx=self._px(14), pady=(0, self._px(6)))
+        self._button(
+            batch_row, tr('全选当前列表'), self._on_select_all_questions, kind="ghost", size=8
+        ).pack(side="left")
+        self._button(
+            batch_row, tr('批量改章节…'), self._on_batch_chapter, kind="secondary", size=8
+        ).pack(side="left", padx=(self._px(6), 0))
+        self._button(
+            batch_row, tr('批量改题型…'), self._on_batch_type, kind="secondary", size=8
+        ).pack(side="left", padx=(self._px(6), 0))
+        self._button(
+            batch_row, tr('批量确认建议提示'), self._on_acknowledge_all, kind="ghost", size=8
+        ).pack(side="left", padx=(self._px(6), 0))
+        tk.Label(
+            batch_row,
+            text=tr('Ctrl / Shift 可多选题目'),
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(8),
+        ).pack(side="left", padx=(self._px(8), 0))
+
         tree_frame = tk.Frame(card, bg=T.SURFACE)
-        tree_frame.grid(row=2, column=0, sticky="nsew", padx=self._px(10), pady=(0, self._px(10)))
+        tree_frame.grid(row=3, column=0, sticky="nsew", padx=self._px(10), pady=(0, self._px(10)))
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
         self.question_tree = ttk.Treeview(
-            tree_frame, columns=("no", "type", "stem"), show="headings", selectmode="browse"
+            tree_frame, columns=("no", "type", "stem"), show="headings", selectmode="extended"
         )
         self.question_tree.heading("no", text=tr('序号'), anchor="center")
         self.question_tree.heading("type", text=tr('题型'), anchor="center")
@@ -783,12 +807,156 @@ class ReviewPageMixin(ReviewSaveMixin):
         selection = self.question_tree.selection()
         if not selection:
             return
+        focus = self.question_tree.focus()
+        iid = focus if focus in selection else selection[0]
         try:
-            index = int(selection[0])
+            index = int(iid)
         except ValueError:
             return
         if index != self.current_index:
             self._load_question(index)
+
+    def _selected_question_indices(self) -> list[int] | None:
+        if self.session is None:
+            return None
+        selection = self.question_tree.selection()
+        indices: list[int] = []
+        for iid in selection:
+            try:
+                index = int(iid)
+            except ValueError:
+                continue
+            if 0 <= index < len(self.session.questions):
+                indices.append(index)
+        if not indices:
+            dialogs.show_info(
+                tr('提示'),
+                tr('请先在题目列表中选中要修改的题目（Ctrl / Shift 可多选），或点击“全选当前列表”。'),
+                parent=self,
+            )
+            return None
+        return sorted(set(indices))
+
+    def _on_select_all_questions(self) -> None:
+        if self.session is None:
+            return
+        children = self.question_tree.get_children()
+        if not children:
+            return
+        self._suppress_select = True
+        try:
+            self.question_tree.selection_set(children)
+        finally:
+            self._suppress_select = False
+        self._set_status(tr('已选中当前列表的 {0} 道题', len(children)))
+
+    def _on_batch_chapter(self) -> None:
+        if self.session is None:
+            return
+        indices = self._selected_question_indices()
+        if indices is None:
+            return
+        session = self.session
+        current = session.questions[indices[0]].chapter
+        values = sorted({q.chapter for q in session.questions if q.chapter})
+        if current and current not in values:
+            values.append(current)
+        dialog = dialogs.InputDialog(
+            self,
+            tr('批量修改章节'),
+            tr('将选中的 {0} 道题设置为章节：', len(indices)),
+            value=current,
+            values=values,
+            hint=tr('留空表示清空章节。'),
+        )
+        if dialog.result is None:
+            return
+        changed = session.set_chapter_for(indices, dialog.result)
+        if changed:
+            self._refresh_all()
+            self._set_status(tr('已批量修改 {0} 道题的章节', changed))
+        else:
+            self._set_status(tr('章节没有变化'))
+
+    def _on_batch_type(self) -> None:
+        if self.session is None:
+            return
+        indices = self._selected_question_indices()
+        if indices is None:
+            return
+        session = self.session
+        type_by_label = {
+            tr(RADIO_TYPE_LABELS.get(key, TYPE_LABELS.get(key, key))): key for key in TYPE_KEYS
+        }
+        current = session.questions[indices[0]].type
+        current_label = tr(RADIO_TYPE_LABELS.get(current, TYPE_LABELS.get(current, current)))
+        dialog = dialogs.InputDialog(
+            self,
+            tr('批量修改题型'),
+            tr('将选中的 {0} 道题设置为题型：', len(indices)),
+            value=current_label,
+            values=list(type_by_label),
+            hint=tr('客观题与对照卡片互转时，会清空不兼容的选项 / 答案 / 要点，请核对。'),
+        )
+        if dialog.result is None:
+            return
+        choice = dialog.result.strip()
+        new_type = type_by_label.get(choice)
+        if new_type is None and choice.lower() in TYPE_KEYS:
+            new_type = choice.lower()
+        if new_type is None:
+            dialogs.show_warning(tr('提示'), tr('无法识别题型：{0}', choice), parent=self)
+            return
+        if all(session.questions[index].type == new_type for index in indices):
+            self._set_status(tr('题型没有变化'))
+            return
+        if not dialogs.ask_yes_no(
+            tr('批量修改题型'),
+            tr(
+                '将 {0} 道题的题型改为“{1}”。\n\n题型转换可能清空与旧题型不兼容的选项、答案或参考答案要点，是否继续？',
+                len(indices),
+                tr(TYPE_LABELS.get(new_type, new_type)),
+            ),
+            parent=self,
+            yes_label=tr('继续'),
+            no_label=tr('取消'),
+        ):
+            return
+        changed = session.change_type_for(indices, new_type)
+        if changed:
+            self._refresh_all()
+            self._set_status(tr('已批量修改 {0} 道题的题型', changed))
+        else:
+            self._set_status(tr('题型没有变化'))
+
+    def _on_acknowledge_all(self) -> None:
+        if self.session is None:
+            return
+        session = self.session
+        candidates = session.advisory_acknowledgeable()
+        if not candidates:
+            dialogs.show_info(
+                tr('提示'),
+                tr('当前没有可批量确认的建议提示（仍有内容问题的题目需先修正）。'),
+                parent=self,
+            )
+            return
+        note_count = sum(len(session.advisory_issues_for(index)) for index in candidates)
+        if not dialogs.ask_yes_no(
+            tr('批量确认建议提示'),
+            tr(
+                '将确认 {0} 道题的 {1} 条建议类提示。\n\n这些提示来自解析器推测（如题型自动调整等），确认前请确保已核对相关题目。',
+                len(candidates),
+                note_count,
+            ),
+            parent=self,
+            yes_label=tr('确认'),
+            no_label=tr('取消'),
+        ):
+            return
+        changed = session.acknowledge_all_advisories()
+        self._refresh_after_edit()
+        self._set_status(tr('已批量确认 {0} 道题的建议提示', changed))
 
     def _on_issue_select(self, _event=None) -> None:
         if self._suppress_select or self.session is None:

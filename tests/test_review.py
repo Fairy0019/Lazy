@@ -89,6 +89,33 @@ def test_advisory_type_note_disappears_when_user_changes_type():
     assert not session.has_advisory(0)
 
 
+def test_batch_acknowledge_all_skips_content_issues():
+    session = ReviewSession(make_result())
+    assert session.advisory_acknowledgeable() == [0]
+    assert session.acknowledge_all_advisories() == 1
+    assert session.is_acknowledged(0)
+    assert codes(session.issues()) == ["reader_warning", "missing_answer"]
+    assert session.advisory_acknowledgeable() == []
+    assert session.acknowledge_all_advisories() == 0
+
+
+def test_batch_set_chapter_and_change_types():
+    session = ReviewSession(make_result())
+    assert session.dirty is False
+    assert session.set_chapter_for([0, 1, 1, 99], " 新章节 ") == 2
+    assert [q.chapter for q in session.questions[:2]] == ["新章节", "新章节"]
+    assert session.dirty is True
+    assert session.set_chapter_for([0], "新章节") == 0
+
+    assert session.change_type_for([0, 2], "single") == 1
+    assert session.questions[0].type == "single"
+    assert session.questions[2].type == "single"
+    assert session.change_type_for([0], "bogus") == 0
+    assert session.change_type_for([1, 1], "judge") == 1
+    assert session.questions[1].type == "judge"
+    assert session.questions[1].answer == []
+
+
 def test_clearing_answer_reports_missing_answer():
     session = ReviewSession(make_result())
     session.questions[0].answer = []

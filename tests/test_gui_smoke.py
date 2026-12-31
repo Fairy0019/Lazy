@@ -115,6 +115,40 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         app.update()
         assert session.bank.subject == "数学"
 
+        # Batch operations: select all -> batch chapter -> restore, then batch type.
+        app._on_select_all_questions()
+        assert set(app.question_tree.selection()) == {"0", "1"}
+        fake_dialog = mock.MagicMock()
+        fake_dialog.result = "批量章节"
+        with mock.patch("lazyquiz.gui.dialogs.InputDialog", return_value=fake_dialog):
+            app._on_batch_chapter()
+        assert [q.chapter for q in session.questions] == ["批量章节", "批量章节"]
+        app._on_select_all_questions()
+        fake_dialog.result = "第一章 示例章节"
+        with mock.patch("lazyquiz.gui.dialogs.InputDialog", return_value=fake_dialog):
+            app._on_batch_chapter()
+        assert [q.chapter for q in session.questions] == ["第一章 示例章节", "第一章 示例章节"]
+        app._select_question(1)
+        app.update()
+        fake_dialog.result = "多选"
+        with (
+            mock.patch("lazyquiz.gui.dialogs.InputDialog", return_value=fake_dialog),
+            mock.patch("lazyquiz.gui.dialogs.ask_yes_no", return_value=True),
+        ):
+            app._on_batch_type()
+        assert session.questions[1].type == "multiple"
+        app._select_question(1)
+        app.update()
+        fake_dialog.result = "单选"
+        with (
+            mock.patch("lazyquiz.gui.dialogs.InputDialog", return_value=fake_dialog),
+            mock.patch("lazyquiz.gui.dialogs.ask_yes_no", return_value=True),
+        ):
+            app._on_batch_type()
+        assert session.questions[1].type == "single"
+        app._select_question(0)
+        app.update()
+
         # Save via the toolbar handler with the in-app file dialog mocked out.
         out = tmp_path / "saved.json"
         with (
