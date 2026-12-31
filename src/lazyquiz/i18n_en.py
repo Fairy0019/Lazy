@@ -702,4 +702,8 @@ TRANSLATIONS: dict[str, str] = {
     "已恢复 {0} 个题库{1}。\n\n恢复前的数据已自动备份到：\n{2}": "Restored {0} banks{1}.\n\nThe previous data was automatically backed up to:\n{2}",
     "与刷题历史": " and practice history",
     "（无）": "(none)",
+    "导出诊断信息…": "Export diagnostics…",
+    "导出诊断信息": "Export diagnostics",
+    "无法导出诊断信息：\n{0}": "Could not export diagnostics:\n{0}",
+    "诊断信息已导出：\n{0}\n\n已自动隐藏 API Key 与 Authorization 信息；日志末尾会包含本机路径。": "Diagnostics exported:\n{0}\n\nAPI keys and Authorization data were automatically hidden; the log tail may contain local file paths.",
 }

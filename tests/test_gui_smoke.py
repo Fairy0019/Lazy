@@ -599,6 +599,14 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert len(app.banks) == bank_count
         assert app.current_page == "settings"
         assert app.settings.language in ("zh-Hans", "zh-Hant", "en")
+        diagnostics_path = tmp_path / "diagnostics.json"
+        with (
+            mock.patch("lazyquiz.gui.dialogs.ask_save_file", return_value=str(diagnostics_path)),
+            mock.patch("lazyquiz.gui.dialogs.show_info") as diagnostics_info,
+        ):
+            app._on_export_diagnostics()
+        assert diagnostics_path.exists() and diagnostics_info.called
+        assert json.loads(diagnostics_path.read_text(encoding="utf-8"))["version"] == 1
     finally:
         try:
             app.history.close()

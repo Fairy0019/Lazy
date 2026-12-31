@@ -23,6 +23,7 @@ from ..library import BankLibrary
 from ..logging_setup import get_logger
 from ..settings import AppSettings
 from ..storage import open_folder
+from ..support import export_diagnostics, suggested_diagnostics_name
 from . import dialogs
 from . import theme as T
 from .study_window import (
@@ -433,6 +434,13 @@ class SettingsPageMixin:
             kind="ghost",
             size=9,
         ).pack(side="left", padx=(px(self, 8), 0))
+        make_button(
+            data_buttons,
+            tr('导出诊断信息…'),
+            self._on_export_diagnostics,
+            kind="ghost",
+            size=9,
+        ).pack(side="left", padx=(px(self, 8), 0))
         backup_buttons = tk.Frame(data_pad, bg=T.SURFACE)
         backup_buttons.pack(anchor="w", pady=(px(self, 8), 0))
         make_button(
@@ -741,6 +749,41 @@ class SettingsPageMixin:
             open_folder(folder)
         except Exception as exc:
             dialogs.show_error(tr('无法打开文件夹'), str(exc), parent=self)
+
+    def _on_export_diagnostics(self) -> None:
+        target = dialogs.ask_save_file(
+            self,
+            tr('导出诊断信息'),
+            initialdir=str(Path.home() / 'Desktop'),
+            initialfile=suggested_diagnostics_name(),
+            defaultextension='.json',
+            filetypes=[(tr('JSON 文件'), '*.json'), (tr('所有文件'), '*.*')],
+        )
+        if not target:
+            return
+        try:
+            export_diagnostics(
+                self.data_dir,
+                target,
+                app_version=__version__,
+                extra={
+                    "ui_language": self.settings.language,
+                    "theme_mode": self.settings.theme_mode,
+                    "font_family": self.settings.font_family,
+                },
+            )
+        except Exception as exc:
+            logger.warning("导出诊断信息失败：%s", exc)
+            dialogs.show_error(tr('导出失败'), tr('无法导出诊断信息：\n{0}', exc), parent=self)
+            return
+        dialogs.show_info(
+            tr('导出成功'),
+            tr(
+                '诊断信息已导出：\n{0}\n\n已自动隐藏 API Key 与 Authorization 信息；日志末尾会包含本机路径。',
+                target,
+            ),
+            parent=self,
+        )
 
     def _on_export_backup(self) -> None:
         if self._scanning:
