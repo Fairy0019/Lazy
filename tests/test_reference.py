@@ -343,6 +343,21 @@ def test_deck_store_rates_records_snapshots_and_is_stable_after_answer_edit(tmp_
     deck.close()
 
 
+def test_deck_clear_removes_cards_and_reviews(tmp_path: Path):
+    deck = SubjectiveDeck(tmp_path / "history.db")
+    card = make_card()
+    now = dt.datetime(2026, 5, 1, 10, 0, 0)
+    assert deck.rate(card, "unknown", mode="recall", intervals=[1, 3], now=now)
+    assert deck.count_needs_work() == 1
+    deck.clear()
+    assert deck.all_progress() == {}
+    assert deck.reviews() == []
+    assert deck.count_needs_work() == 0
+    assert deck.rate(card, "mastered", mode="review", intervals=[1, 3], now=now)
+    assert len(deck.all_progress()) == 1
+    deck.close()
+
+
 def test_build_deck_merges_loaded_cards_with_progress_and_orphans(tmp_path: Path):
     deck = SubjectiveDeck(tmp_path / "history.db")
     card = make_card()

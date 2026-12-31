@@ -17,6 +17,7 @@ from . import dialogs
 from . import theme as T
 from .theme import (
     RoundedCombobox,
+    RoundedEntry,
     make_button,
     px,
 )
@@ -64,6 +65,15 @@ class WrongPageMixin:
         )
         self.wrong_chapter_combo.pack(side="left", padx=(px(self, 5), px(self, 8)))
         self.wrong_chapter_combo.bind("<<ComboboxSelected>>", self._on_wrong_filter_changed)
+        tk.Label(toolbar, text=tr('搜索'), bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(
+            side="left", padx=(px(self, 4), px(self, 4))
+        )
+        self.wrong_search_var = tk.StringVar(value="")
+        self.wrong_search_var.trace_add("write", self._on_wrong_filter_changed)
+        self.wrong_search_entry = RoundedEntry(
+            toolbar, textvariable=self.wrong_search_var, width=18, font=self._font(9)
+        )
+        self.wrong_search_entry.pack(side="left", padx=(0, px(self, 8)))
         self.wrong_count_label = tk.Label(toolbar, text="", bg=T.BG, fg=T.MUTED, font=self._font(9))
         self.wrong_count_label.pack(side="right")
 
@@ -139,6 +149,23 @@ class WrongPageMixin:
             items = [
                 item for item in items if str(item.get("chapter") or "").strip() == chapter
             ]
+        query = self.wrong_search_var.get().strip().lower()
+        if query:
+            def matches(item: dict) -> bool:
+                parts = [
+                    str(item.get("stem") or ""),
+                    str(item.get("bank_name") or ""),
+                    str(item.get("chapter") or ""),
+                    str(item.get("analysis") or ""),
+                    str(item.get("material") or ""),
+                    str(item.get("category") or ""),
+                    " ".join(str(option.get("text") or "") for option in item.get("options") or []),
+                    " ".join(str(letter) for letter in item.get("answer") or []),
+                    display_answer(str(item.get("type") or ""), item.get("answer") or []),
+                ]
+                return query in " ".join(parts).lower()
+
+            items = [item for item in items if matches(item)]
         self._wrong_items = items
 
     def _populate_wrong_tree(self, *, error: str = "") -> None:
@@ -167,7 +194,7 @@ class WrongPageMixin:
             self.wrong_count_label.configure(text=tr('当前错题 {0} 道', len(self._wrong_items)))
         self._set_wrong_detail(tr('点击上面的题目查看详情；点击“重练错题”开始重做。'))
 
-    def _on_wrong_filter_changed(self, _event=None) -> None:
+    def _on_wrong_filter_changed(self, *_args) -> None:
         self._apply_wrong_filters()
         self._populate_wrong_tree()
 

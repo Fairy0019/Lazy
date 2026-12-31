@@ -11,6 +11,7 @@ from .. import __version__, i18n
 from ..ai import AIConfig, AIError, config_from_settings, endpoint_url, extract_file_with_ai
 from ..ai import test_connection as ai_test_connection
 from ..backup import (
+    create_safety_backup,
     export_backup,
     inspect_backup,
     restore_backup,
@@ -441,6 +442,13 @@ class SettingsPageMixin:
             kind="ghost",
             size=9,
         ).pack(side="left", padx=(px(self, 8), 0))
+        make_button(
+            data_buttons,
+            tr('清空学习记录…'),
+            self._on_clear_learning_data,
+            kind="ghost",
+            size=9,
+        ).pack(side="left", padx=(px(self, 8), 0))
         backup_buttons = tk.Frame(data_pad, bg=T.SURFACE)
         backup_buttons.pack(anchor="w", pady=(px(self, 8), 0))
         make_button(
@@ -749,6 +757,39 @@ class SettingsPageMixin:
             open_folder(folder)
         except Exception as exc:
             dialogs.show_error(tr('无法打开文件夹'), str(exc), parent=self)
+
+    def _on_clear_learning_data(self) -> None:
+        if self._scanning:
+            dialogs.show_info(tr('提示'), tr('正在处理文档，请稍候再清空学习记录。'), parent=self)
+            return
+        if not dialogs.ask_yes_no(
+            tr('清空学习记录'),
+            tr(
+                '将清空全部刷题历史、错题记录与主观题卡片学习进度（题库和设置保留）。\n\n'
+                '此操作不可撤销；清空前会自动创建一份安全备份。确定继续吗？'
+            ),
+            parent=self,
+            yes_label=tr('清空'),
+            no_label=tr('取消'),
+        ):
+            return
+        safety = create_safety_backup(self.data_dir, __version__)
+        try:
+            self.history.clear()
+            self.subjective_deck.clear()
+        except Exception as exc:
+            logger.warning("清空学习记录失败：%s", exc)
+            dialogs.show_error(tr('清空失败'), tr('无法清空学习记录：\n{0}', exc), parent=self)
+            return
+        safety_text = str(safety) if safety else tr('（无）')
+        dialogs.show_info(
+            tr('已清空'),
+            tr(
+                '已清空刷题历史、错题与主观题卡片进度。\n\n清空前的数据已自动备份到：\n{0}',
+                safety_text,
+            ),
+            parent=self,
+        )
 
     def _on_export_diagnostics(self) -> None:
         target = dialogs.ask_save_file(

@@ -260,6 +260,14 @@ class SubjectiveDeck:
         except Exception as exc:
             logger.warning("关闭主观题卡片数据库失败：%s", exc)
 
+    def clear(self) -> None:
+        """Remove all reference-card progress snapshots and review history."""
+
+        with self.conn:
+            self.conn.execute("DELETE FROM reference_reviews")
+            self.conn.execute("DELETE FROM reference_cards")
+        logger.info("已清空主观题卡片学习进度")
+
     def get(self, qkey: str) -> dict | None:
         row = self.conn.execute(
             "SELECT * FROM reference_cards WHERE qkey = ?", (str(qkey),)

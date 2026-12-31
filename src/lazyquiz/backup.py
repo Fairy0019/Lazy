@@ -341,7 +341,7 @@ def _write_text_atomic(path: Path, text: str) -> None:
     temp.replace(path)
 
 
-def _safety_backup(data: Path, app_version: str) -> Path | None:
+def create_safety_backup(data: Path, app_version: str = "") -> Path | None:
     has_data = (
         (data / "history.db").exists()
         or (data / "settings.json").exists()
@@ -379,7 +379,7 @@ def restore_backup(
     plan = _read_restore_plan(backup_path)
     data = Path(data_dir)
     data.mkdir(parents=True, exist_ok=True)
-    safety = _safety_backup(data, app_version)
+    safety = create_safety_backup(data, app_version)
 
     # Settings: restore prefs but never copy/overwrite API keys.
     settings_path = data / "settings.json"
@@ -449,6 +449,7 @@ __all__ = [
     "BackupError",
     "BackupInfo",
     "RestoreResult",
+    "create_safety_backup",
     "export_backup",
     "inspect_backup",
     "restore_backup",

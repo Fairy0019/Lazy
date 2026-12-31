@@ -233,6 +233,42 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert app.history_stat_labels["accuracy"].cget("text") == "100%"
         assert app.history_stat_labels["wrong"].cget("text") == "0"
         assert app.history_stat_labels["needs_work"].cget("text") == "0"
+        app.history_search_var.set("绝对不存在的关键词")
+        app.update()
+        assert "显示 0 / 1 条记录" in app.history_summary_label.cget("text")
+        app.history_search_var.set("")
+        app.update()
+        assert "共 1 条记录" in app.history_summary_label.cget("text")
+        # Wrong-book search filters by stem without altering stored items.
+        app._wrong_all_items = [
+            {
+                "bank_name": "测试题库",
+                "chapter": "第一章",
+                "type": "single",
+                "stem": "苹果题目",
+                "options": [],
+                "answer": ["A"],
+            },
+            {
+                "bank_name": "测试题库",
+                "chapter": "第一章",
+                "type": "single",
+                "stem": "香蕉题目",
+                "options": [],
+                "answer": ["B"],
+            },
+        ]
+        app._update_wrong_filters()
+        app.wrong_search_var.set("苹果")
+        app._on_wrong_filter_changed()
+        assert [item["stem"] for item in app._wrong_items] == ["苹果题目"]
+        app.wrong_search_var.set("")
+        app._wrong_all_items = []
+        app._update_wrong_filters()
+        app._apply_wrong_filters()
+        app._populate_wrong_tree()
+        app.show_page("history")
+        app.update()
         app._on_show_chapter_stats()
         app.update()
         stats_window = app._chapter_stats_window
@@ -641,6 +677,18 @@ def test_gui_review_then_study_flow(tmp_path: Path):
             app._on_export_diagnostics()
         assert diagnostics_path.exists() and diagnostics_info.called
         assert json.loads(diagnostics_path.read_text(encoding="utf-8"))["version"] == 1
+        # Reset learning data clears history/deck progress but keeps banks.
+        assert app.history.attempt_count() >= 1
+        assert app.subjective_deck.all_progress() != {}
+        with (
+            mock.patch("lazyquiz.gui.dialogs.ask_yes_no", return_value=True),
+            mock.patch("lazyquiz.gui.dialogs.show_info") as clear_info,
+        ):
+            app._on_clear_learning_data()
+        assert clear_info.called
+        assert app.history.attempt_count() == 0
+        assert app.subjective_deck.all_progress() == {}
+        assert len(app.banks) == bank_count
     finally:
         try:
             app.history.close()

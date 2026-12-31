@@ -95,6 +95,14 @@ class HistoryStore:
         except Exception as exc:
             logger.warning("关闭历史数据库失败：%s", exc)
 
+    def clear(self) -> None:
+        """Remove all practice attempts, wrong-answer history and details."""
+
+        with self.conn:
+            self.conn.execute("DELETE FROM attempt_items")
+            self.conn.execute("DELETE FROM attempts")
+        logger.info("已清空客观题刷题历史与错题记录")
+
     def record_attempt(
         self,
         mode: str,

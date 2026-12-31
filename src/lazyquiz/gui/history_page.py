@@ -18,6 +18,7 @@ from .study_window import (
     ResultWindow,
 )
 from .theme import (
+    RoundedEntry,
     make_button,
     px,
 )
@@ -31,11 +32,21 @@ class HistoryPageMixin:
         page.grid_columnconfigure(0, weight=1)
         page.grid_rowconfigure(2, weight=1)
         self._attempts: list[dict] = []
+        self._all_attempts: list[dict] = []
 
         toolbar = tk.Frame(page, bg=T.BG)
         toolbar.grid(row=0, column=0, sticky="ew", padx=px(self, 18), pady=(px(self, 14), px(self, 6)))
         self.history_summary_label = tk.Label(toolbar, text="", bg=T.BG, fg=T.MUTED, font=self._font(9))
         self.history_summary_label.pack(side="left")
+        tk.Label(toolbar, text=tr('搜索'), bg=T.BG, fg=T.MUTED, font=self._font(9)).pack(
+            side="left", padx=(px(self, 12), px(self, 4))
+        )
+        self.history_search_var = tk.StringVar(value="")
+        self.history_search_var.trace_add("write", self._on_history_search_changed)
+        self.history_search_entry = RoundedEntry(
+            toolbar, textvariable=self.history_search_var, width=20, font=self._font(9)
+        )
+        self.history_search_entry.pack(side="left")
         make_button(toolbar, tr('刷新'), self._refresh_history_page, kind="secondary", size=9).pack(side="right")
         make_button(
             toolbar, tr('章节统计'), self._on_show_chapter_stats, kind="secondary", size=9
@@ -122,22 +133,33 @@ class HistoryPageMixin:
             except Exception:
                 pass
 
-    def _refresh_history_page(self) -> None:
-        self._reload_library()
+    def _attempt_banks_text(self, attempt: dict) -> str:
+        try:
+            return tr("、").join(json.loads(attempt.get("bank_names") or "[]"))
+        except Exception:
+            return str(attempt.get("bank_names") or "")
+
+    def _populate_history_tree(self) -> None:
         tree = self.history_tree
         tree.delete(*tree.get_children())
-        try:
-            self._attempts = self.history.list_attempts(limit=500)
-        except Exception as exc:
-            self._attempts = []
-            self.history_summary_label.configure(text=tr('读取历史失败：{0}', exc))
-            self._refresh_history_stats()
-            return
-        for attempt in self._attempts:
-            try:
-                banks = tr("、").join(json.loads(attempt.get("bank_names") or "[]"))
-            except Exception:
-                banks = str(attempt.get("bank_names") or "")
+        query = self.history_search_var.get().strip().lower()
+        attempts = list(self._all_attempts)
+        if query:
+            def matches(attempt: dict) -> bool:
+                mode_label = tr(MODE_LABELS.get(attempt.get("mode", ""), attempt.get("mode", "")))
+                parts = [
+                    str(attempt.get("mode") or ""),
+                    mode_label,
+                    self._attempt_banks_text(attempt),
+                    str(attempt.get("finished_at") or "").replace("T", " "),
+                    str(attempt.get("started_at") or "").replace("T", " "),
+                ]
+                return query in " ".join(parts).lower()
+
+            attempts = [attempt for attempt in attempts if matches(attempt)]
+        self._attempts = attempts
+        for attempt in attempts:
+            banks = self._attempt_banks_text(attempt)
             total = int(attempt.get("total") or 0)
             correct = int(attempt.get("correct") or 0)
             score = round(correct / total * 100) if total else 0
@@ -157,7 +179,33 @@ class HistoryPageMixin:
                     format_duration(attempt.get("duration_sec", 0)),
                 ),
             )
-        self.history_summary_label.configure(text=tr('共 {0} 条记录（双击查看详情）', len(self._attempts)))
+        if query:
+            summary = tr(
+                '显示 {0} / {1} 条记录（双击查看详情）',
+                len(attempts),
+                len(self._all_attempts),
+            )
+        else:
+            summary = tr('共 {0} 条记录（双击查看详情）', len(attempts))
+        self.history_summary_label.configure(text=summary)
+
+    def _on_history_search_changed(self, *_args) -> None:
+        if not hasattr(self, "history_tree"):
+            return
+        self._populate_history_tree()
+
+    def _refresh_history_page(self) -> None:
+        self._reload_library()
+        try:
+            self._all_attempts = self.history.list_attempts(limit=500)
+        except Exception as exc:
+            self._all_attempts = []
+            self._attempts = []
+            self.history_tree.delete(*self.history_tree.get_children())
+            self.history_summary_label.configure(text=tr('读取历史失败：{0}', exc))
+            self._refresh_history_stats()
+            return
+        self._populate_history_tree()
         self._refresh_history_stats()
 
     def _on_show_chapter_stats(self) -> None:

@@ -109,6 +109,25 @@ def test_history_persists_across_reopen(tmp_path: Path):
         again.close()
 
 
+def test_clear_removes_all_attempts_and_wrong_entries(tmp_path: Path):
+    store = HistoryStore(tmp_path / "history.db")
+    try:
+        attempt(store, {"key-1": "B"})
+        attempt(store, {"key-2": "B"}, mode="exam")
+        assert store.attempt_count() == 2
+        store.clear()
+        assert store.attempt_count() == 0
+        assert store.list_attempts() == []
+        assert store.wrong_questions() == []
+        overview = store.overview()
+        assert (overview["attempts"], overview["answered"], overview["wrong"]) == (0, 0, 0)
+        # Recording still works after clearing (autoincrement ids continue).
+        attempt(store, {"key-1": "A"})
+        assert store.attempt_count() == 1
+    finally:
+        store.close()
+
+
 def test_record_attempt_is_atomic(tmp_path: Path):
     store = HistoryStore(tmp_path / "history.db")
     try:
