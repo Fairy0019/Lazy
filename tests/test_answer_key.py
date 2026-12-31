@@ -43,6 +43,16 @@ def test_prefixed_and_pipe_separated_answers():
     assert entries("1.A|2.B|3.C") == [(1, "A"), (2, "B"), (3, "C")]
 
 
+def test_grouped_section_answer_line_and_score_note():
+    scan = scan_key_line("一、单项选择题：1. B　2. A（每小题 3 分）")
+    assert scan is not None
+    assert scan.entries == [(1, "B"), (2, "A")]
+    assert scan.section_type == "single"
+    scan = scan_key_line("二、多项选择题：1. AB 2. CD（共 10 分）")
+    assert scan is not None and scan.entries == [(1, "AB"), (2, "CD")]
+    assert scan.section_type == "multiple"
+
+
 def test_judge_tokens_in_answer_key():
     assert entries("1.对 2.错") == [(1, "对"), (2, "错")]
     assert entries("1.√ 2.×") == [(1, "√"), (2, "×")]

@@ -21,6 +21,27 @@ try:  # PyMuPDF >= 1.24 exposes the canonical ``pymupdf`` module name
 except ImportError:  # pragma: no cover - older PyMuPDF
     import fitz as pymupdf  # type: ignore[no-redef]
 
+_SUSPICIOUS_GLYPHS = frozenset("½¾¹»¼¿")
+
+
+def _is_garbled_text(text: str) -> bool:
+    """Heuristic for PDF text layers with broken font encodings.
+
+    Real-world Chinese PDFs sometimes embed fonts whose ToUnicode map turns
+    punctuation into control characters / ``½¾¹»``-style glyphs.  Such a text
+    layer looks non-empty but is unusable; OCR usually reads the page far
+    better.
+    """
+
+    length = len(text)
+    if length < 15:
+        return False
+    control = sum(
+        1 for char in text if ord(char) < 32 and char not in "\n\r\t"
+    )
+    suspicious = control + sum(1 for char in text if char in _SUSPICIOUS_GLYPHS)
+    return control >= 3 or (suspicious >= 5 and suspicious / length >= 0.015)
+
 
 def _page_tables(page) -> list[tuple[object, list[list[str]]]]:  # noqa: ANN001
     """Return ``[(rect, rows), ...]`` for tables detected on a page."""
@@ -97,6 +118,8 @@ def read_pdf(path: str | Path, *, ocr: bool | str = "auto") -> Document:
     blocks: list[Block] = []
     empty_pages: list[int] = []
     ocr_pages: list[int] = []
+    garbled_pages: list[int] = []
+    garbled_failed_pages: list[int] = []
     warnings: list[str] = []
     ocr_requested = not (
         ocr is False or (isinstance(ocr, str) and ocr.strip().lower() in ("off", "none", "false", "0"))
@@ -159,7 +182,13 @@ def read_pdf(path: str | Path, *, ocr: bool | str = "auto") -> Document:
                 page_chars += sum(len(cell) for row in rows for cell in row)
                 table_items.append((rect.y0, _split_table_blocks(rows, page_no, path.name)))
 
-            if page_chars < 15 and not table_items:
+            page_text = "\n".join(block.text for _y0, block in text_items) + "\n" + table_text
+            garbled = page_chars >= 15 and _is_garbled_text(page_text)
+            if garbled:
+                garbled_pages.append(page_no)
+                if ocr_requested:
+                    logger.info("PDF 第 %s 页文字层疑似乱码，尝试 OCR 回退", page_no)
+            if (page_chars < 15 and not table_items) or garbled:
                 ocr_lines: list[str] = []
                 if ocr_requested:
                     if ocr_available():
@@ -183,8 +212,14 @@ def read_pdf(path: str | Path, *, ocr: bool | str = "auto") -> Document:
                     )
                     ocr_pages.append(page_no)
                     page_chars += sum(len(line) for line in ocr_lines)
+                    continue
+                # Garbled text is worse than no text: drop it and report the
+                # page instead of emitting unreadable questions.
+                if garbled:
+                    garbled_failed_pages.append(page_no)
                 else:
                     empty_pages.append(page_no)
+                continue
 
             # Keep PyMuPDF's reading order for text blocks and slot tables in
             # at roughly their vertical position.
@@ -200,6 +235,29 @@ def read_pdf(path: str | Path, *, ocr: bool | str = "auto") -> Document:
                 next_table += 1
     finally:
         document.close()
+
+    if garbled_pages:
+        ocr_ok_pages = [p for p in garbled_pages if p in ocr_pages]
+        if ocr_ok_pages:
+            pages = "、".join(str(p) for p in ocr_ok_pages[:12])
+            more = " 等" if len(ocr_ok_pages) > 12 else ""
+            warnings.append(
+                f"第 {pages}{more} 页文字层疑似乱码或字体编码异常，已自动改用 OCR 识别（请核对识别结果）。"
+            )
+        if garbled_failed_pages:
+            pages = "、".join(str(p) for p in garbled_failed_pages[:12])
+            more = " 等" if len(garbled_failed_pages) > 12 else ""
+            if not ocr_requested:
+                suffix = "（OCR 已关闭，这些页的文字层不可用，需要重新开启 OCR 后导入）"
+            elif ocr_missing:
+                suffix = '；未安装 OCR 组件，运行 pip install "lazyquiz[ocr]" 后会自动改用 OCR。'
+            elif ocr_had_error:
+                suffix = "；OCR 处理这些页时出现问题，请检查上面的提示。"
+            else:
+                suffix = "；OCR 未能识别成功，需要人工处理或重新导入。"
+            warnings.append(
+                f"第 {pages}{more} 页文字层疑似乱码或字体编码异常{suffix}"
+            )
 
     if empty_pages:
         pages = "、".join(str(p) for p in empty_pages[:12])
@@ -221,5 +279,10 @@ def read_pdf(path: str | Path, *, ocr: bool | str = "auto") -> Document:
         source_path=str(path),
         format="pdf",
         warnings=warnings,
-        metadata={"pages": page_count, "empty_pages": empty_pages, "ocr_pages": ocr_pages},
+        metadata={
+            "pages": page_count,
+            "empty_pages": empty_pages,
+            "ocr_pages": ocr_pages,
+            "garbled_pages": garbled_pages,
+        },
     )

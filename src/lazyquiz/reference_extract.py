@@ -19,7 +19,9 @@ from .documents.ir import Document, TableBlock, TextBlock
 from .patterns import (
     ANSWER_HEADER_RE,
     detect_chapter,
+    detect_objective_part,
     detect_reference_header,
+    detect_reference_part,
     detect_type_header,
     match_question_start,
 )
@@ -82,6 +84,13 @@ def join_wrapped_lines(lines: list[str]) -> str:
     return "\n".join(paragraphs)
 
 
+_CODE_CATEGORY_HINTS = ("编程", "程序", "代码")
+
+
+def _is_code_category(category: str) -> bool:
+    return any(hint in str(category or "") for hint in _CODE_CATEGORY_HINTS)
+
+
 @dataclass
 class _RawCard:
     chapter: str
@@ -95,11 +104,15 @@ class _RawCard:
     answer_parts: list[str] = field(default_factory=list)
     has_answer: bool = False
     got_stem_line: bool = False
+    preserve_newlines: bool = False
 
     def stem_text(self) -> str:
         return clean_text(smart_join(self.stem_parts))
 
     def answer_text(self) -> str:
+        if self.preserve_newlines:
+            lines = [normalize_line(part) for part in self.answer_parts]
+            return "\n".join(line for line in lines if line)
         return join_wrapped_lines(self.answer_parts)
 
 
@@ -116,8 +129,95 @@ class _ReferenceScanner:
         # "答案要点：" marker (the question line is followed directly by answer
         # paragraphs).
         self.answer_context = False
+        self.in_reference_part = False
+        self.in_answer_section = False
+        self.ordinal_to_category: dict[str, str] = {}
+        self._answer_current: _RawCard | None = None
 
     # -- state helpers -----------------------------------------------------
+
+    def _add_answered_card(
+        self,
+        *,
+        kind: str,
+        category: str,
+        number: int | None,
+        answer: str,
+    ) -> _RawCard:
+        card = _RawCard(
+            chapter=self.chapter,
+            chapter_index=self.chapter_index,
+            kind=kind,
+            category=category,
+            number=number,
+            order=self.order,
+            section_id=-1,
+            answer_parts=[answer] if answer else [],
+            has_answer=bool(answer.strip()),
+        )
+        self.order += 1
+        self.cards.append(card)
+        return card
+
+    @staticmethod
+    def _record_section_ordinal(line: str, category: str) -> str | None:
+        match = re.match(r"^\s*([一二三四五六七八九十]+)\s*[、.．]", line)
+        if match:
+            return match.group(1)
+        return None
+
+    def _feed_answer_section_line(self, line: str) -> bool:
+        """Consume answer-key lines (cloze / calculation answers) after a header."""
+
+        label_match = re.match(
+            r"^\s*[一二三四五六七八九十]+\s*[、.．]\s*([^:：]{0,14})[:：]\s*(.+)$",
+            line,
+        )
+        if label_match:
+            label = label_match.group(1).strip()
+            payload = label_match.group(2).strip()
+            if "填空" in label:
+                self._answer_current = None
+                text = re.sub(r"[（(][^（）()]{0,30}[）)]\s*$", "", payload).strip()
+                markers = list(re.finditer(r"(?<!\d)(\d{1,2})\s*[.．、]\s*", text))
+                for index, marker in enumerate(markers):
+                    end = markers[index + 1].start() if index + 1 < len(markers) else len(text)
+                    answer = text[marker.end() : end].strip()
+                    if answer:
+                        self._add_answered_card(
+                            kind="cloze",
+                            category=label or "填空题",
+                            number=int(marker.group(1)),
+                            answer=answer,
+                        )
+                return True
+            if any(word in label for word in ("选择", "判断", "客观")):
+                self._answer_current = None
+                return True
+            return False
+
+        number_match = re.match(
+            r"^\s*([一二三四五六七八九十]+)\s*[、.．]\s*(\d{1,2})\s*[.．、]?\s*(.*)$",
+            line,
+        )
+        if number_match and number_match.group(1) in self.ordinal_to_category:
+            category = self.ordinal_to_category[number_match.group(1)]
+            answer = re.sub(
+                r"^[（(][^（）()]{0,20}分[）)]\s*", "", number_match.group(3).strip()
+            )
+            self._answer_current = self._add_answered_card(
+                kind="reference",
+                category=category,
+                number=int(number_match.group(2)),
+                answer=answer,
+            )
+            return True
+
+        if self._answer_current is not None:
+            self._answer_current.answer_parts.append(line)
+            self._answer_current.has_answer = True
+            return True
+        return False
 
     def _close_item(self) -> None:
         if self.section is None:
@@ -173,6 +273,11 @@ class _ReferenceScanner:
             card.has_answer = True
             if inline_answer:
                 card.answer_parts.append(inline_answer)
+        if _is_code_category(section["category"]):
+            # Programming tasks: all following code/explanation lines belong
+            # to the reference answer and keep their line breaks.
+            card.preserve_newlines = True
+            card.has_answer = True
         section["current"] = card
         section["has_items"] = True
 
@@ -183,22 +288,63 @@ class _ReferenceScanner:
         if not line:
             return
 
+        part = detect_reference_part(line)
+        if part is not None:
+            self._close_section()
+            self.in_reference_part = True
+            self.chapter = line
+            self.chapter_index += 1
+            self.answer_context = False
+            self.in_answer_section = False
+            self._answer_current = None
+            self.ordinal_to_category = {}
+            self._start_section(part[0], part[1])
+            return
+        if detect_objective_part(line):
+            self.in_reference_part = False
+            self._close_section()
+            self.chapter = line
+            self.chapter_index += 1
+            self.answer_context = False
+            self.in_answer_section = False
+            self._answer_current = None
+            self.ordinal_to_category = {}
+            return
+
         chapter = detect_chapter(line)
         if chapter:
+            if self.in_reference_part:
+                # Sub-chapters inside e.g. "第二部分 编程题汇总" only update
+                # the chapter label; the reference section stays open.
+                self.chapter = chapter
+                self.chapter_index += 1
+                return
             self._close_section()
             self.chapter = chapter
             self.chapter_index += 1
             self.answer_context = False
+            self.in_answer_section = False
+            self._answer_current = None
+            self.ordinal_to_category = {}
             return
 
         if ANSWER_HEADER_RE.match(line):
+            self.in_reference_part = False
             self._close_section()
             self.answer_context = True
+            self.in_answer_section = True
+            self._answer_current = None
+            return
+
+        if self.in_answer_section and self._feed_answer_section_line(line):
             return
 
         if self.section is not None:
             header = detect_reference_header(line)
             if header is not None:
+                ordinal = self._record_section_ordinal(line, header[1])
+                if ordinal:
+                    self.ordinal_to_category[ordinal] = header[1]
                 self._start_section(header[0], header[1])
                 return
             if detect_type_header(line) is not None:
@@ -236,6 +382,9 @@ class _ReferenceScanner:
         # Not inside a reference section: only a header can start one.
         header = detect_reference_header(line)
         if header is not None:
+            ordinal = self._record_section_ordinal(line, header[1])
+            if ordinal:
+                self.ordinal_to_category[ordinal] = header[1]
             self._start_section(header[0], header[1])
 
     def finish(self) -> list[_RawCard]:
@@ -274,7 +423,19 @@ def _merge_and_order(cards: list[_RawCard]) -> list[_RawCard]:
     index_by_key: dict[tuple, int] = {}
     unique_answered: list[_RawCard] = []
     for card in answered:
-        key = (card.chapter_index, card.kind, normalize_for_match(card.stem_text()))
+        stem_norm = normalize_for_match(card.stem_text())
+        if stem_norm:
+            key: tuple = (card.chapter_index, card.kind, stem_norm)
+        else:
+            # Answer-only cards from an answer section have no stem yet; keep
+            # them distinct by category + source number until paired with stubs.
+            key = (
+                card.chapter_index,
+                card.kind,
+                "answer",
+                card.category,
+                card.number,
+            )
         existing_index = index_by_key.get(key)
         if existing_index is None:
             index_by_key[key] = len(unique_answered)
@@ -333,8 +494,12 @@ def _merge_and_order(cards: list[_RawCard]) -> list[_RawCard]:
                 match_index = candidates[0]
         if match_index is not None:
             used.add(match_index)
+            matched = unique_answered[match_index]
             # Keep the stub's earlier position for chapter ordering.
-            unique_answered[match_index].order = min(unique_answered[match_index].order, stub.order)
+            matched.order = min(matched.order, stub.order)
+            if not matched.stem_text():
+                matched.stem_parts = list(stub.stem_parts)
+                matched.got_stem_line = stub.got_stem_line
         else:
             merged_stubs.append(stub)
 
@@ -354,6 +519,7 @@ def extract_reference_cards(document: Document) -> list[Question]:
             continue
         answer_text = card.answer_text() if card.has_answer else ""
         blanks = build_cloze_blanks(stem, answer_text) if card.kind == "cloze" and answer_text else []
+        is_code = _is_code_category(card.category)
         questions.append(
             Question(
                 no=index,
@@ -362,7 +528,11 @@ def extract_reference_cards(document: Document) -> list[Question]:
                 chapter=clean_text(card.chapter),
                 category=clean_text(card.category),
                 reference_answer=answer_text,
-                answer_points=build_answer_points(answer_text) if answer_text else [],
+                answer_points=(
+                    []
+                    if is_code
+                    else (build_answer_points(answer_text) if answer_text else [])
+                ),
                 blanks=blanks,
             )
         )

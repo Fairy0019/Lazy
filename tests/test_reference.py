@@ -495,6 +495,47 @@ def _reference_questions(lines):
     return result, objective, reference
 
 
+def test_parser_extracts_programming_part_across_subchapters_as_reference_cards():
+    result, objective, reference = _reference_questions(
+        (
+            "第一部分 选择题汇总",
+            "第1章 Java 入门",
+            "一、单选题",
+            "1. Java 中用于输出的语句是（ ）。",
+            "A. System.out.println",
+            "B. print",
+            "C. echo",
+            "D. printf",
+            "【答案】A",
+            "第二部分 编程题汇总",
+            "第1章 Java 入门",
+            "1. 编写程序输出 Hello。",
+            "public class Hello {",
+            "    public static void main(String[] args) {",
+            "        System.out.println(\"Hello\");",
+            "    }",
+            "}",
+            "说明：调用 println 输出。",
+            "第2章 Java 语言基础",
+            "2. 编写程序求两数之和。",
+            "int s = a + b;",
+        )
+    )
+    assert result.issues == []
+    assert len(objective) == 1 and objective[0].answer == ["A"]
+    assert len(reference) == 2
+    assert all(q.type == "reference" and q.category == "编程题" for q in reference)
+    assert [q.chapter for q in reference] == ["第1章 Java 入门", "第2章 Java 语言基础"]
+    assert reference[0].stem == "编写程序输出 Hello。"
+    assert "public class Hello {" in reference[0].reference_answer
+    assert "\n" in reference[0].reference_answer
+    assert "System.out.println" in reference[0].reference_answer
+    assert "说明：调用 println 输出。" in reference[0].reference_answer
+    assert reference[0].answer_points == []
+    assert reference[1].stem == "编写程序求两数之和。"
+    assert reference[1].reference_answer == "int s = a + b;"
+
+
 def test_parser_extracts_translation_and_cloze_sections_with_categories():
     result, objective, reference = _reference_questions(
         (

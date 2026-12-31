@@ -252,6 +252,8 @@ ExtractionResult ──► ReviewSession (review.py) ──► LazyApp (gui/app.
 - `credentials.py`：`CredentialStore` + `WindowsCredentialBackend`，系统凭据优先、失败回退 `settings.json`，并负责旧明文迁移 / 清除。
 - `logging_setup.py`：`setup_logging(data_dir)` 在数据目录挂载 `RotatingFileHandler`（`lazyquiz.log`，1MB × 4）；`LazyApp` 启动与 CLI `main()` 调用。核心关键路径（settings / library / history / cards / ai / llama_runtime / pipeline / reference / documents）中所有会被容错的 `except Exception` 均补充 `logger.warning/debug/exception` 记录，不再静默 `pass`。
 - `docx_reader.py`：`read_docx` 在 python-docx 打开失败时扫描 zip 内 `.rels`，移除目标不存在的内部关系后重建临时 DOCX 重试，并写入 reader_warning；`patterns.split_inline_options` + `parser._start_question` 拆分与题干同段的全角 `A．… B．…` 选项，`_split_inline_answer_note` 拆分 `【答案】B。解析…` 的答案与说明。
+- 解析器补充：`detect_reference_part` 处理跨子章节的 `第X部分 … 编程题汇总` 参考分部；`detect_chapter` 将试卷标题作为章节作用域；`answer_key.scan_key_line` 支持带题型前缀 / 分值备注的同组答案行并携带 `section_type`；`reference_extract` 解析填空与计算 / 综合题答案区并与题干桩配对。
+- `pdf_reader.py`：`_is_garbled_text` 检测字体编码异常的文字层（控制字符 / `½¾¹»` 等）；OCR 可用时改走 200dpi OCR，不可用或关闭时丢弃乱码页并写入警告，metadata 记录 `garbled_pages`。
 - 兼容性：`lazyquiz.gui.app` 继续导出 `LazyApp`、`ReviewApp`、`main`、`TYPE_FILTERS`、`RADIO_TYPE_LABELS` 等旧名称；`lazyquiz.gui.study_pages` 继续导出 `NAV_ITEMS`、`PAGE_META`、`STUDY_MODE_CARDS`、`SIDEBAR_WIDTH_LABELS`。
 
 ## 打包（v0.6）

@@ -38,6 +38,15 @@ _KEY_RE = re.compile(f"(?:{_RANGE_PART})|(?:{_PAIR_PART})|(?:{_NOSPACE_PART})")
 _ANSWER_LABEL_RE = re.compile(r"^.*?(?:参考答案|标准答案|答案)\s*[:：]\s*")
 _ANSWER_LABEL_SPACE_RE = re.compile(r"^(?:参考答案|标准答案|答案(?:表|部分|汇总)?)\s+")
 _ALLOWED_RESIDUE = set(" \t,，;；、|/。.．")
+_SECTION_ANSWER_PREFIX_RE = re.compile(
+    r"^\s*(?:[一二三四五六七八九十]+\s*[、.．]\s*)?"
+    r"(?P<section>"
+    r"单项选择题?|多项选择题?|不定项选择题?|选择题|单选题?|多选题?"
+    r"|判断题?|填空题?|简答题?|论述题?|计算题?|综合题?|应用题?|名词解释题?|主观题?|客观题?"
+    r")"
+    r"(?:\s*[（(][^）)]{0,20}[）)])?\s*[:：]\s*"
+)
+_TRAILING_NOTE_RE = re.compile(r"[（(][^（）()]{0,30}[）)]\s*$")
 
 
 @dataclass(slots=True)
@@ -47,16 +56,31 @@ class KeyScan:
     entries: list[tuple[int, str]] = field(default_factory=list)
     has_range: bool = False
     invalid_ranges: list[str] = field(default_factory=list)
+    section_type: str | None = None
 
 
-def _strip_answer_label(text: str) -> str:
+def _section_type_from_label(label: str) -> str | None:
+    text = label.strip()
+    if "判断" in text:
+        return "judge"
+    if "多选" in text or "多项选择" in text or "不定项" in text:
+        return "multiple"
+    if "选择" in text or "单选" in text:
+        return "single"
+    return None
+
+
+def _strip_answer_label(text: str) -> tuple[str, str | None]:
     match = _ANSWER_LABEL_RE.match(text)
     if match:
-        return text[match.end() :]
+        return text[match.end() :], None
     match = _ANSWER_LABEL_SPACE_RE.match(text)
     if match:
-        return text[match.end() :]
-    return text
+        return text[match.end() :], None
+    match = _SECTION_ANSWER_PREFIX_RE.match(text)
+    if match:
+        return text[match.end() :], _section_type_from_label(match.group("section"))
+    return text, None
 
 
 def scan_key_line(line: str) -> KeyScan | None:
@@ -71,7 +95,13 @@ def scan_key_line(line: str) -> KeyScan | None:
     if not raw:
         return None
 
-    text = nfkc(_strip_answer_label(raw)).strip()
+    text, section_type = _strip_answer_label(raw)
+    text = nfkc(text).strip()
+    for _ in range(2):
+        cleaned = _TRAILING_NOTE_RE.sub("", text).strip()
+        if cleaned == text:
+            break
+        text = cleaned
     if not text:
         return None
 
@@ -108,7 +138,12 @@ def scan_key_line(line: str) -> KeyScan | None:
         return None
     if not entries and not invalid:
         return None
-    return KeyScan(entries=entries, has_range=has_range, invalid_ranges=invalid)
+    return KeyScan(
+        entries=entries,
+        has_range=has_range,
+        invalid_ranges=invalid,
+        section_type=section_type,
+    )
 
 
 _TOKEN_RE = re.compile(r"^(?:正确|错误|[A-Ha-h]{1,8}|对|错|√|×|✓|✗|T|F)$", re.IGNORECASE)

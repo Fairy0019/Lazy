@@ -100,6 +100,101 @@ def test_inline_fullwidth_options_in_stem_and_bracket_answers():
     assert result.questions[3].analysis == "纸币本身无价值。"
 
 
+def test_exam_paper_answers_grouped_by_section_and_paper():
+    from helpers import blocks
+    from lazyquiz.parser import parse_document
+
+    result = parse_document(
+        blocks(
+            "《金融学》期末考试（闭卷）试卷A",
+            "一、单项选择题（每小题 3 分）",
+            "1. 第一题（ ）。",
+            "A. 甲",
+            "B. 乙",
+            "2. 第二题（ ）。",
+            "A. 丙",
+            "B. 丁",
+            "二、填空题（每小题 3 分）",
+            "1. 货币制度包括＿＿＿＿。",
+            "2. 信用具有＿＿＿＿和收益性。",
+            "三、计算题（每小题 10 分）",
+            "1. 计算第一题。",
+            "2. 计算第二题。",
+            "参考答案与评分要点",
+            "一、单项选择题：1. B　2. A（每小题 3 分）",
+            "二、填空题：1. 准备制度　2. 流动性（每小题 3 分）",
+            "三、1.（10 分）第一题答案是 42。",
+            "三、2.（10 分）第二题答案是 43。",
+            "《金融学》期末考试（闭卷）试卷B",
+            "一、单项选择题（每小题 3 分）",
+            "1. 第三题（ ）。",
+            "A. 戊",
+            "B. 己",
+            "参考答案与评分要点",
+            "一、单项选择题：1. A（每小题 3 分）",
+        )
+    )
+    assert result.issues == []
+    questions = result.questions
+    single = [q for q in questions if q.type == "single"]
+    assert [q.answer for q in single] == [["B"], ["A"], ["A"]]
+    assert [q.chapter for q in single] == [
+        "《金融学》期末考试（闭卷）试卷A",
+        "《金融学》期末考试（闭卷）试卷A",
+        "《金融学》期末考试（闭卷）试卷B",
+    ]
+    cloze = [q for q in questions if q.type == "cloze"]
+    assert [q.reference_answer for q in cloze] == ["准备制度", "流动性"]
+    calc = [q for q in questions if q.type == "reference"]
+    assert [q.reference_answer for q in calc] == ["第一题答案是 42。", "第二题答案是 43。"]
+    assert all(q.category == "计算题" for q in calc)
+    assert all(q.reference_answer for q in questions if q.type in ("cloze", "reference"))
+
+
+def test_option_parser_does_not_split_lowercase_code_variables_and_bracket_answer_note():
+    result = parse(
+        "一、单选题",
+        "1. 下列方法声明不合法的是（  ）。",
+        "A. float play() { return 1; }",
+        "B. void play(int d, e) { }",
+        "C. double play(int d) { return 2.0; }",
+        "D. int play(int r) { return 1; }",
+        "【答案】B（提示：C、D 也不合法）",
+        "2. 下列方法可读字符串的是（  ）。",
+        "A. read()",
+        "B. next()",
+        "C. readLine()",
+        "D. console()",
+        "【答案】B（提示：B、C、D 均可读取字符串）",
+    )
+    assert result.issues == []
+    q1, q2 = result.questions
+    assert [o.text for o in q1.options] == [
+        "float play() { return 1; }",
+        "void play(int d, e) { }",
+        "double play(int d) { return 2.0; }",
+        "int play(int r) { return 1; }",
+    ]
+    assert q1.answer == ["B"] and q2.answer == ["B"]
+    assert "提示：" in q1.analysis and "提示：" in q2.analysis
+
+
+def test_numbered_definition_lines_skipped_but_quoted_stem_kept():
+    result = parse(
+        "第一章 复习提纲",
+        "1．货币：从商品世界分离出来的、固定充当一般等价物的特殊商品。",
+        "2．格雷欣法则：实际价值高的良币被收藏、劣币充斥市场。",
+        "3．马克思说：“社会生活在本质上是实践的。”这一命题的主要含义是（ ）。",
+        "A. 甲",
+        "B. 乙",
+        "答案：A",
+    )
+    assert result.issues == []
+    assert len(result.questions) == 1
+    assert "马克思说" in result.questions[0].stem
+    assert result.questions[0].answer == ["A"]
+
+
 def test_end_of_document_answer_table_with_chapter_and_type_scopes():
     result = parse(
         "第一章 导论",

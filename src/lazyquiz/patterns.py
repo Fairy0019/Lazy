@@ -27,6 +27,11 @@ _SPECIAL_CHAPTER_RE = re.compile(
     r"^(?:(?:导论|绪论|引言)(?:\s*[:：、.．\-—]?\s*.{0,30})?"
     rf"|专题\s*[{CN_NUM}]+(?:\s*[:：、.．\-—]?\s*.*)?)$"
 )
+# Exam-paper titles act as chapters so numbering / answer keys can restart per
+# paper (e.g. "《金融学》期末考试（闭卷）试卷A").
+_EXAM_PAPER_RE = re.compile(
+    r"^.{0,36}(?:试卷|试题卷)\s*[A-Ha-h一二三四五六七八九十]+(?:\s*[（(][^）)]{0,16}[）)])?$"
+)
 
 
 def detect_chapter(line: str) -> str | None:
@@ -39,7 +44,12 @@ def detect_chapter(line: str) -> str | None:
         return None
     if QUESTION_START_RE.match(s) or OPTION_START_RE.match(s):
         return None
-    if _CHAPTER_RE.match(s) or _SECTION_UNIT_RE.match(s) or _SPECIAL_CHAPTER_RE.match(s):
+    if (
+        _CHAPTER_RE.match(s)
+        or _SECTION_UNIT_RE.match(s)
+        or _SPECIAL_CHAPTER_RE.match(s)
+        or _EXAM_PAPER_RE.match(s)
+    ):
         return s
     return None
 
@@ -96,6 +106,10 @@ _REFERENCE_KIND_ALIASES: dict[str, str] = {
     "计算": "reference",
     "证明题": "reference",
     "证明": "reference",
+    "综合题": "reference",
+    "综合": "reference",
+    "应用题": "reference",
+    "应用": "reference",
     "案例题": "reference",
     "案例": "reference",
     "默写题": "reference",
@@ -107,6 +121,13 @@ _REFERENCE_KIND_ALIASES: dict[str, str] = {
     "对照题": "reference",
     "参考题": "reference",
     "其他题": "reference",
+    # Programming / code questions (Java etc.) are stored as reference cards.
+    "编程题": "reference",
+    "程序题": "reference",
+    "代码题": "reference",
+    "程序设计题": "reference",
+    "程序阅读题": "reference",
+    "编程": "reference",
     # Numeric auto-graded fill-in (calculation result / value + optional unit)
     "数值题": "numeric",
     "数值填空": "numeric",
@@ -162,6 +183,51 @@ def detect_skip_header(line: str) -> bool:
     return any(core.startswith(keyword) for keyword in _SKIP_KEYWORDS)
 
 
+_PART_HEADER_RE = re.compile(
+    rf"^第\s*[{CN_NUM}]+\s*部分(?:\s*[:：、.．\-—]?\s*(.*))?$"
+)
+_OBJECTIVE_PART_WORDS = ("选择题", "客观题", "单选题", "多选题", "判断题", "选择", "客观")
+
+
+def _part_title(line: str) -> str | None:
+    s = normalize_line(line)
+    m = _PART_HEADER_RE.match(s)
+    if not m:
+        return None
+    return (m.group(1) or s).strip()
+
+
+def detect_reference_part(line: str) -> tuple[str, str] | None:
+    """Recognise umbrella part headers such as ``第二部分 编程题汇总``.
+
+    These parts may contain several sub-chapters (``第1章 ...``) that all belong
+    to the same reference-card section, unlike an ordinary chapter heading.
+    """
+
+    title = _part_title(line)
+    if title is None:
+        return None
+    matches = [
+        (keyword, kind)
+        for keyword, kind in _REFERENCE_KIND_ALIASES.items()
+        if keyword and keyword in title
+    ]
+    if not matches:
+        return None
+    matches.sort(key=lambda item: len(item[0]), reverse=True)
+    keyword, kind = matches[0]
+    return kind, keyword
+
+
+def detect_objective_part(line: str) -> bool:
+    """True for umbrella part headers such as ``第一部分 选择题汇总``."""
+
+    title = _part_title(line)
+    if title is None or detect_reference_part(line) is not None:
+        return False
+    return any(word in title for word in _OBJECTIVE_PART_WORDS)
+
+
 def detect_type_header(line: str) -> str | None:
     """Return ``single`` / ``multiple`` / ``judge`` for a question-type heading."""
 
@@ -188,7 +254,8 @@ def detect_type_header(line: str) -> str | None:
 
 ANSWER_HEADER_RE = re.compile(
     r"^\s*(?:[一二三四五六七八九十]+\s*[、.．]\s*)?"
-    r"(?:参考答案与解析|参考答案及解析|参考答案|标准答案|答案表|答案部分|答案汇总|答案与解析|答案及解析|答案)"
+    r"(?:(?:参考答案|标准答案)(?:与|及)?(?:解析|评分要点|评分标准|评分细则|答案要点)?"
+    r"|答案表|答案部分|答案汇总|答案与解析|答案及解析|答案)"
     r"(?:\s*[（(][^）)]{0,20}[）)])?\s*[:：]?\s*$"
 )
 
@@ -271,7 +338,7 @@ _OPTION_NODELIM_RE = re.compile(
 _OPTION_BARE_RE = re.compile(r"^\s*([A-Ha-h])\s*$")
 # A marker is either "(A)" anywhere or "A." at line start / after whitespace.
 _OPTION_MARK_RE = re.compile(
-    r"(?:[（(]\s*([A-Ha-h])\s*[）)]|(?:^|(?<=\s))([A-Ha-h])\s*[.、．:：)）])\s*"
+    r"(?:[（(]\s*([A-Ha-h])\s*[）)]|(?:^|(?<=\s))([A-H])\s*[.、．:：)）])\s*"
 )
 
 
