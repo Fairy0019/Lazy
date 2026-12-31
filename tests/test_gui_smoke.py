@@ -572,6 +572,33 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         saved_bank = json.loads(subj_path.read_text(encoding="utf-8"))
         assert saved_bank["questions"][1]["reference_answer"] == "补充后的参考答案。"
         assert "options" not in saved_bank["questions"][1]
+
+        # Backup export and restore through the settings page handlers.
+        app.show_page("settings")
+        app.update()
+        backup_path = tmp_path / "full-backup.zip"
+        with (
+            mock.patch("lazyquiz.gui.dialogs.ask_save_file", return_value=str(backup_path)),
+            mock.patch("lazyquiz.gui.dialogs.show_info") as backup_info,
+        ):
+            app._on_export_backup()
+        assert backup_path.exists() and backup_info.called
+        bank_count = len(app.banks)
+        extra = app.library.banks_dir / "auto_bank.json"
+        if extra.exists():
+            extra.unlink()
+        app._reload_library()
+        assert len(app.banks) < bank_count
+        with (
+            mock.patch("lazyquiz.gui.dialogs.ask_open_file", return_value=str(backup_path)),
+            mock.patch("lazyquiz.gui.dialogs.ask_yes_no", return_value=True),
+            mock.patch("lazyquiz.gui.dialogs.show_info") as restore_info,
+        ):
+            app._on_restore_backup()
+        assert restore_info.called
+        assert len(app.banks) == bank_count
+        assert app.current_page == "settings"
+        assert app.settings.language in ("zh-Hans", "zh-Hant", "en")
     finally:
         try:
             app.history.close()

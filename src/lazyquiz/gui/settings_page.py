@@ -7,11 +7,19 @@ import threading
 import tkinter as tk
 from pathlib import Path
 
-from .. import i18n
+from .. import __version__, i18n
 from ..ai import AIConfig, AIError, config_from_settings, endpoint_url, extract_file_with_ai
 from ..ai import test_connection as ai_test_connection
-from ..cards import format_intervals, normalize_intervals
+from ..backup import (
+    export_backup,
+    inspect_backup,
+    restore_backup,
+    suggested_backup_name,
+)
+from ..cards import SubjectiveDeck, format_intervals, normalize_intervals
+from ..history import HistoryStore
 from ..i18n import subject_choices, subject_display, tr
+from ..library import BankLibrary
 from ..logging_setup import get_logger
 from ..settings import AppSettings
 from ..storage import open_folder
@@ -425,6 +433,29 @@ class SettingsPageMixin:
             kind="ghost",
             size=9,
         ).pack(side="left", padx=(px(self, 8), 0))
+        backup_buttons = tk.Frame(data_pad, bg=T.SURFACE)
+        backup_buttons.pack(anchor="w", pady=(px(self, 8), 0))
+        make_button(
+            backup_buttons,
+            tr('导出备份…'),
+            self._on_export_backup,
+            kind="secondary",
+            size=9,
+        ).pack(side="left")
+        make_button(
+            backup_buttons,
+            tr('导入备份…'),
+            self._on_restore_backup,
+            kind="ghost",
+            size=9,
+        ).pack(side="left", padx=(px(self, 8), 0))
+        tk.Label(
+            backup_buttons,
+            text=tr('备份包含题库、刷题历史与设置；不包含 API Key。'),
+            bg=T.SURFACE,
+            fg=T.MUTED,
+            font=self._font(8),
+        ).pack(side="left", padx=(px(self, 10), 0))
 
     def _form_entry(self, parent, row, label, var, *, show=None, browse=None):
         tk.Label(
@@ -710,6 +741,136 @@ class SettingsPageMixin:
             open_folder(folder)
         except Exception as exc:
             dialogs.show_error(tr('无法打开文件夹'), str(exc), parent=self)
+
+    def _on_export_backup(self) -> None:
+        if self._scanning:
+            dialogs.show_info(tr('提示'), tr('正在处理文档，请稍候再导出备份。'), parent=self)
+            return
+        target = dialogs.ask_save_file(
+            self,
+            tr('导出全部数据备份'),
+            initialdir=str(Path.home() / 'Desktop'),
+            initialfile=suggested_backup_name(),
+            defaultextension='.zip',
+            filetypes=[(tr('LazyQuiz 备份'), '*.zip'), (tr('所有文件'), '*.*')],
+        )
+        if not target:
+            return
+        try:
+            info = export_backup(self.data_dir, target, app_version=__version__)
+        except Exception as exc:
+            logger.warning("导出备份失败：%s", exc)
+            dialogs.show_error(tr('导出失败'), tr('无法导出备份：\n{0}', exc), parent=self)
+            return
+        history_text = tr('包含') if info.has_history else tr('不包含')
+        settings_text = tr('包含') if info.has_settings else tr('不包含')
+        dialogs.show_info(
+            tr('导出成功'),
+            tr(
+                '已导出备份：\n{0}\n\n包含题库：{1} 个\n刷题历史：{2}\n设置：{3}\n\nAPI Key 不会写入备份。',
+                info.path,
+                info.banks,
+                history_text,
+                settings_text,
+            ),
+            parent=self,
+        )
+
+    def _restore_backup_from(self, backup_path: str) -> None:
+        old_history = self.history
+        old_deck = self.subjective_deck
+        try:
+            old_history.close()
+            old_deck.close()
+        except Exception as exc:
+            logger.warning("导入备份前关闭数据库失败：%s", exc)
+        try:
+            result = restore_backup(self.data_dir, backup_path, app_version=__version__)
+        except Exception as exc:
+            logger.warning("导入备份失败：%s", exc)
+            self.history = HistoryStore(self.data_dir / "history.db")
+            self.subjective_deck = SubjectiveDeck(self.data_dir / "history.db")
+            self.library = BankLibrary(self.data_dir / "banks")
+            dialogs.show_error(tr('导入失败'), tr('无法导入备份：\n{0}', exc), parent=self)
+            return
+        self.history = HistoryStore(self.data_dir / "history.db")
+        self.subjective_deck = SubjectiveDeck(self.data_dir / "history.db")
+        self.library = BankLibrary(self.data_dir / "banks")
+        self._reload_library()
+        self.settings = AppSettings.load(
+            self.data_dir / "settings.json",
+            credential_store=getattr(self, "credential_store", None),
+        )
+        self.session = None
+        self.current_index = -1
+        T.apply_theme(self.settings.theme_mode)
+        i18n.set_language(self.settings.language)
+        T.set_font_family(self.settings.font_family)
+        T.set_font_scale(self.settings.font_scale)
+        self._rebuild_ui_for_theme()
+        safety_text = str(result.safety_backup) if result.safety_backup else tr('（无）')
+        history_note = tr('与刷题历史') if result.has_history else ''
+        dialogs.show_info(
+            tr('导入完成'),
+            tr(
+                '已恢复 {0} 个题库{1}。\n\n恢复前的数据已自动备份到：\n{2}',
+                result.banks,
+                history_note,
+                safety_text,
+            ),
+            parent=self,
+        )
+
+    def _on_restore_backup(self) -> None:
+        if self._scanning:
+            dialogs.show_info(tr('提示'), tr('正在处理文档，请稍候再导入备份。'), parent=self)
+            return
+        for attr in ("_study_window", "_subjective_window"):
+            window = getattr(self, attr, None)
+            try:
+                is_open = window is not None and window.winfo_exists()
+            except Exception as exc:
+                logger.debug("检查窗口状态失败：%s", exc)
+                is_open = False
+            if is_open:
+                dialogs.show_info(
+                    tr('提示'),
+                    tr('请先结束当前练习 / 考试 / 主观题窗口，再导入备份。'),
+                    parent=self,
+                )
+                return
+        path = dialogs.ask_open_file(
+            self,
+            tr('选择 LazyQuiz 备份文件'),
+            filetypes=[(tr('LazyQuiz 备份'), '*.zip'), (tr('所有文件'), '*.*')],
+        )
+        if not path:
+            return
+        try:
+            info = inspect_backup(path)
+        except Exception as exc:
+            logger.warning("读取备份失败：%s", exc)
+            dialogs.show_error(tr('无法读取备份'), str(exc), parent=self)
+            return
+        history_text = tr('包含') if info.has_history else tr('不包含')
+        settings_text = tr('包含') if info.has_settings else tr('不包含')
+        if not dialogs.ask_yes_no(
+            tr('导入备份'),
+            tr(
+                '备份时间：{0}\n应用版本：{1}\n题库：{2} 个\n刷题历史：{3}\n设置：{4}\n\n'
+                '导入后将替换当前题库、历史记录与设置，并关闭当前审校文档（API Key 保留在当前系统凭据中）。是否继续？',
+                info.created_at or '–',
+                info.app_version or '–',
+                info.banks,
+                history_text,
+                settings_text,
+            ),
+            parent=self,
+            yes_label=tr('导入并替换'),
+            no_label=tr('取消'),
+        ):
+            return
+        self._restore_backup_from(str(path))
 
     def _collect_settings_from_ui(self) -> AppSettings:
         settings = AppSettings.from_dict(self.settings.to_dict())
