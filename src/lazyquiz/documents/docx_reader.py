@@ -10,7 +10,12 @@ That is why this module resolves ``w:numPr`` itself.
 
 from __future__ import annotations
 
+import os
+import posixpath
 import re
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 from docx import Document as WordDocument
@@ -22,6 +27,10 @@ from ..logging_setup import get_logger
 from .ir import Block, Document, TableBlock, TextBlock
 
 logger = get_logger(__name__)
+
+_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+_REL_TAG = f"{{{_REL_NS}}}Relationship"
+ET.register_namespace("", _REL_NS)
 
 _CN_DIGITS = "零一二三四五六七八九"
 _ROMAN_TABLE = (
@@ -211,70 +220,180 @@ class NumberingResolver:
         return re.sub(r"%([1-9])", replace, lvl_text).strip()
 
 
+def _clean_rels_xml(
+    data: bytes, rels_name: str, package_names: set[str]
+) -> tuple[bytes, int]:
+    """Drop internal relationships whose target part is missing from the zip."""
+
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError:
+        return data, 0
+    parts = rels_name.split("/")
+    if len(parts) < 2 or parts[-2] != "_rels":
+        return data, 0
+    base_parts = parts[:-2]
+    removed = 0
+    for rel in list(root):
+        if rel.tag != _REL_TAG:
+            continue
+        if (rel.get("TargetMode") or "").lower() == "external":
+            continue
+        target = (rel.get("Target") or "").split("#", 1)[0]
+        if not target:
+            continue
+        if target.startswith("/"):
+            resolved = posixpath.normpath(target.lstrip("/"))
+        elif base_parts:
+            resolved = posixpath.normpath(posixpath.join(*base_parts, target))
+        else:
+            resolved = posixpath.normpath(target)
+        if resolved not in package_names:
+            root.remove(rel)
+            removed += 1
+    if not removed:
+        return data, 0
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True), removed
+
+
+def _repair_docx_package(path: Path) -> tuple[Path | None, int]:
+    """Return a cleaned copy of a DOCX with dangling internal relationships removed."""
+
+    try:
+        with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+            package_names = {info.filename for info in infos}
+            cleaned: dict[str, bytes] = {}
+            total_removed = 0
+            for info in infos:
+                if not info.filename.endswith(".rels"):
+                    continue
+                raw = archive.read(info.filename)
+                fixed, removed = _clean_rels_xml(raw, info.filename, package_names)
+                if removed:
+                    cleaned[info.filename] = fixed
+                    total_removed += removed
+            if not total_removed:
+                return None, 0
+            fd, temp_name = tempfile.mkstemp(prefix="lazyquiz-repair-", suffix=".docx")
+            os.close(fd)
+            temp_path = Path(temp_name)
+            try:
+                with zipfile.ZipFile(temp_path, "w", compression=zipfile.ZIP_DEFLATED) as out:
+                    for info in infos:
+                        payload = cleaned.get(info.filename)
+                        if payload is None:
+                            payload = archive.read(info.filename)
+                        out.writestr(info, payload)
+            except Exception:
+                temp_path.unlink(missing_ok=True)
+                raise
+            return temp_path, total_removed
+    except (OSError, zipfile.BadZipFile) as exc:
+        logger.debug("尝试修复 DOCX 关系表失败：%s", exc)
+        return None, 0
+
+
 def read_docx(path: str | Path) -> Document:
     """Read a ``.docx`` file into the block intermediate representation."""
 
     path = Path(path)
-    word = WordDocument(str(path))
-
-    resolver: NumberingResolver | None = None
+    source_name = path.name
+    repair_path: Path | None = None
+    repair_warning = ""
     try:
-        resolver = NumberingResolver(word.part.numbering_part.element)
-    except Exception as exc:
-        logger.warning("解析 Word 自动编号失败，将不还原编号前缀：%s", exc)
-        resolver = None
-
-    blocks: list[Block] = []
-    warnings: list[str] = []
-
-    for child in word.element.body.iterchildren():
-        if child.tag == qn("w:p"):
-            paragraph = Paragraph(child, word)
-            text = (paragraph.text or "").strip()
-            style_name = ""
+        try:
+            word = WordDocument(str(path))
+        except Exception as original_exc:
+            if not zipfile.is_zipfile(path):
+                raise
+            repaired, removed = _repair_docx_package(path)
+            if repaired is None or removed <= 0:
+                raise original_exc
+            repair_path = repaired
             try:
-                style_name = paragraph.style.name if paragraph.style is not None else ""
-            except Exception as exc:
-                logger.debug("读取段落样式名失败：%s", exc)
+                word = WordDocument(str(repaired))
+            except Exception:
+                raise original_exc from None
+            logger.warning(
+                "DOCX 文件包含 %d 个无效关系，已自动清理后继续读取：%s",
+                removed,
+                source_name,
+            )
+            repair_warning = (
+                f"DOCX 文件包含 {removed} 个无效关系（如失效图片链接），已自动清理后读取"
+            )
+
+        resolver: NumberingResolver | None = None
+        try:
+            resolver = NumberingResolver(word.part.numbering_part.element)
+        except Exception as exc:
+            logger.warning("解析 Word 自动编号失败，将不还原编号前缀：%s", exc)
+            resolver = None
+
+        blocks: list[Block] = []
+        warnings: list[str] = [repair_warning] if repair_warning else []
+
+        for child in word.element.body.iterchildren():
+            if child.tag == qn("w:p"):
+                paragraph = Paragraph(child, word)
+                text = (paragraph.text or "").strip()
                 style_name = ""
+                try:
+                    style_name = paragraph.style.name if paragraph.style is not None else ""
+                except Exception as exc:
+                    logger.debug("读取段落样式名失败：%s", exc)
+                    style_name = ""
 
-            label = ""
-            if resolver is not None:
-                p_pr = child.pPr
-                num_pr = p_pr.numPr if p_pr is not None else None
-                if num_pr is not None:
-                    num_id_el = num_pr.find(qn("w:numId"))
-                    ilvl_el = num_pr.find(qn("w:ilvl"))
-                    num_id = num_id_el.get(qn("w:val")) if num_id_el is not None else None
-                    if num_id and num_id != "0":
-                        try:
-                            ilvl = int(ilvl_el.get(qn("w:val")) or 0) if ilvl_el is not None else 0
-                        except (TypeError, ValueError):
-                            ilvl = 0
-                        label = resolver.label(num_id, ilvl)
+                label = ""
+                if resolver is not None:
+                    p_pr = child.pPr
+                    num_pr = p_pr.numPr if p_pr is not None else None
+                    if num_pr is not None:
+                        num_id_el = num_pr.find(qn("w:numId"))
+                        ilvl_el = num_pr.find(qn("w:ilvl"))
+                        num_id = num_id_el.get(qn("w:val")) if num_id_el is not None else None
+                        if num_id and num_id != "0":
+                            try:
+                                ilvl = (
+                                    int(ilvl_el.get(qn("w:val")) or 0)
+                                    if ilvl_el is not None
+                                    else 0
+                                )
+                            except (TypeError, ValueError):
+                                ilvl = 0
+                            label = resolver.label(num_id, ilvl)
 
-            if label and text:
-                effective = f"{label} {text}"
-            elif label:
-                effective = label
-            else:
-                effective = text
-            if not effective.strip():
-                continue
-            blocks.append(TextBlock(text=effective, style=style_name, source=path.name))
+                if label and text:
+                    effective = f"{label} {text}"
+                elif label:
+                    effective = label
+                else:
+                    effective = text
+                if not effective.strip():
+                    continue
+                blocks.append(TextBlock(text=effective, style=style_name, source=source_name))
 
-        elif child.tag == qn("w:tbl"):
-            table = Table(child, word)
-            rows: list[list[str]] = []
-            for row in table.rows:
-                rows.append([(cell.text or "").strip() for cell in row.cells])
-            if any(any(cell.strip() for cell in row) for row in rows):
-                blocks.append(TableBlock(rows=rows, source=path.name))
+            elif child.tag == qn("w:tbl"):
+                table = Table(child, word)
+                rows: list[list[str]] = []
+                for row in table.rows:
+                    rows.append([(cell.text or "").strip() for cell in row.cells])
+                if any(any(cell.strip() for cell in row) for row in rows):
+                    blocks.append(TableBlock(rows=rows, source=source_name))
 
-    return Document(
-        blocks=blocks,
-        source_path=str(path),
-        format="docx",
-        warnings=warnings,
-        metadata={"paragraph_style_count": len({b.style for b in blocks if isinstance(b, TextBlock)})},
-    )
+        return Document(
+            blocks=blocks,
+            source_path=str(path),
+            format="docx",
+            warnings=warnings,
+            metadata={
+                "paragraph_style_count": len(
+                    {b.style for b in blocks if isinstance(b, TextBlock)}
+                ),
+                "repaired_relationships": bool(repair_warning),
+            },
+        )
+    finally:
+        if repair_path is not None:
+            repair_path.unlink(missing_ok=True)

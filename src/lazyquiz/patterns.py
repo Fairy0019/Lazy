@@ -315,3 +315,59 @@ def parse_option_line(line: str) -> list[tuple[str, str]] | None:
     # A line that starts with a valid marker but whose later markers are not
     # consecutive is treated as a single option, not split heuristically.
     return [(first, m.group(3).strip())]
+
+
+_FIRST_INLINE_OPTION_RE = re.compile(
+    r"(?:^|(?<=[\s。？！？；;：:）)】\]》]))([A-Ha-h])\s*[.、．:：)）]\s*"
+)
+
+
+def split_inline_options(line: str) -> tuple[str, list[tuple[str, str]]] | None:
+    """Split a stem line that also contains inline options.
+
+    Handles teacher-made banks such as
+    ``1．货币在执行价值尺度职能时（ ）。A．需要现实货币  B．只需…`` where the
+    question stem and all options live in one paragraph.  Only a consecutive
+    run starting from ``A`` with at least two options is accepted, so ordinary
+    sentences mentioning ``A.`` are not split.
+    """
+
+    s = normalize_line(line)
+    if len(s) < 4:
+        return None
+    first_re = _FIRST_INLINE_OPTION_RE
+    starts = list(first_re.finditer(s))
+    for first in starts:
+        if first.group(1).upper() != "A" or first.start() == 0:
+            continue
+        stem = s[: first.start()].strip()
+        if not stem:
+            continue
+        markers = [first]
+        expected = "B"
+        cursor = first.end()
+        while True:
+            pattern = re.compile(
+                rf"(?<![A-Za-z])({expected})\s*[.、．:：)）]\s*",
+                re.IGNORECASE,
+            )
+            match = pattern.search(s, cursor)
+            if match is None:
+                break
+            markers.append(match)
+            cursor = match.end()
+            if expected == "H":
+                break
+            expected = chr(ord(expected) + 1)
+        if len(markers) < 2:
+            continue
+        options: list[tuple[str, str]] = []
+        for marker_index, marker in enumerate(markers):
+            end = (
+                markers[marker_index + 1].start()
+                if marker_index + 1 < len(markers)
+                else len(s)
+            )
+            options.append((marker.group(1).upper(), s[marker.end() : end].strip()))
+        return stem, options
+    return None

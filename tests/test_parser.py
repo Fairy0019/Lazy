@@ -67,6 +67,39 @@ def test_inline_answers_with_sections_and_analysis():
     assert result.stats["missing_answers"] == 0
 
 
+def test_inline_fullwidth_options_in_stem_and_bracket_answers():
+    result = parse(
+        "一、单项选择题（30题）",
+        "1．货币在执行价值尺度职能时（ ）。A．需要现实货币  B．只需观念上的货币  C．必须是金属货币  D．必须是纸币",
+        "【答案】B",
+        "2．货币作为交换媒介，克服了物物交换的（ ）。A．价值矛盾  B．双重巧合难题  C．信用风险  D．通胀风险",
+        "【答案】B。货币解决双重巧合问题。",
+        "二、多项选择题",
+        "3．商业银行的资产业务包括（ ）。A．贷款 B．票据贴现 C．证券投资 D．存款",
+        "【答案】ABC。存款是负债业务。",
+        "三、判断题",
+        "4．纸币本身具有价值。",
+        "【答案】错。纸币本身无价值。",
+    )
+    assert result.issues == []
+    assert [q.type for q in result.questions] == ["single", "single", "multiple", "judge"]
+    assert [q.stem for q in result.questions[:3]] == [
+        "货币在执行价值尺度职能时（ ）。",
+        "货币作为交换媒介，克服了物物交换的（ ）。",
+        "商业银行的资产业务包括（ ）。",
+    ]
+    assert [(o.key, o.text) for o in result.questions[0].options] == [
+        ("A", "需要现实货币"),
+        ("B", "只需观念上的货币"),
+        ("C", "必须是金属货币"),
+        ("D", "必须是纸币"),
+    ]
+    assert [q.answer for q in result.questions] == [["B"], ["B"], ["A", "B", "C"], ["B"]]
+    assert result.questions[1].analysis == "货币解决双重巧合问题。"
+    assert result.questions[2].analysis == "存款是负债业务。"
+    assert result.questions[3].analysis == "纸币本身无价值。"
+
+
 def test_end_of_document_answer_table_with_chapter_and_type_scopes():
     result = parse(
         "第一章 导论",

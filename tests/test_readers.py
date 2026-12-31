@@ -144,6 +144,47 @@ def test_pdf_reader_flags_pages_without_text(tmp_path: Path):
     assert loaded.metadata["empty_pages"] == [1]
 
 
+def test_docx_with_dangling_relationship_is_repaired(tmp_path: Path):
+    import zipfile
+
+    doc = Document()
+    doc.add_paragraph("一、单选题")
+    doc.add_paragraph("1. 修复后仍然可以读取的题目（  ）。")
+    doc.add_paragraph("A. 甲")
+    doc.add_paragraph("B. 乙")
+    doc.add_paragraph("答案：A")
+    original = save_docx(doc, tmp_path / "broken.docx")
+
+    # Simulate teacher-made Word files whose relationship table points at a
+    # missing image part ("../NULL"): python-docx refuses to open these unless
+    # the dangling relationships are cleaned first.
+    broken = tmp_path / "broken_with_null.docx"
+    with zipfile.ZipFile(original) as src, zipfile.ZipFile(broken, "w") as dst:
+        for info in src.infolist():
+            data = src.read(info.filename)
+            if info.filename == "word/_rels/document.xml.rels":
+                text = data.decode("utf-8")
+                rel = (
+                    '<Relationship Id="rId999" '
+                    'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
+                    'Target="../NULL"/>'
+                )
+                text = text.replace("</Relationships>", rel + "</Relationships>")
+                data = text.encode("utf-8")
+            dst.writestr(info, data)
+
+    document = read_docx(broken)
+    assert document.source_path == str(broken)
+    assert any("无效关系" in warning for warning in document.warnings)
+    assert document.metadata["repaired_relationships"] is True
+    texts = [block.text for block in document.blocks if isinstance(block, TextBlock)]
+    assert "1. 修复后仍然可以读取的题目（  ）。" in texts
+    assert all(block.source == broken.name for block in document.blocks)
+    result = extract_file(broken)
+    assert [q.answer for q in result.questions] == [["A"]]
+    assert any(issue.code == "reader_warning" for issue in result.issues)
+
+
 def test_extract_file_docx_end_to_end(tmp_path: Path):
     doc = Document()
     doc.add_heading("第一章 马克思主义", level=1)

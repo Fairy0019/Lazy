@@ -42,6 +42,7 @@ from .patterns import (
     match_bare_question_start,
     match_question_start,
     parse_option_line,
+    split_inline_options,
 )
 from .schema import OBJECTIVE_TYPES, REFERENCE_TYPES, TYPE_LABELS, Option, Question
 from .textnorm import clean_multiline, clean_text, nfkc, normalize_line, preview, smart_join
@@ -124,6 +125,16 @@ def letters_from_token(token: str) -> tuple[list[str], bool]:
             return [], False
         letters.append(match.group(1).upper())
     return letters, bool(letters)
+
+
+def _split_inline_answer_note(value: str) -> tuple[str, str]:
+    """Separate an answer token from a trailing note: ``B。解析…``."""
+
+    text = value.strip()
+    head, sep, tail = text.partition("。")
+    if sep and head.strip() and tail.strip():
+        return head.strip(), tail.strip()
+    return text, ""
 
 
 def tokenize_answer_value(value: str) -> list[str]:
@@ -491,9 +502,17 @@ class _Parser:
             page=page,
             material=material,
         )
-        if rest:
-            question.stem_parts.append(rest)
         question.field = "stem"
+        if rest:
+            split = split_inline_options(rest)
+            if split is not None:
+                stem_text, inline_options = split
+                question.stem_parts.append(stem_text)
+                for key, text in inline_options:
+                    question.options.append(RawOption(key=key, parts=[text] if text else []))
+                question.field = "option"
+            else:
+                question.stem_parts.append(rest)
         self.current = question
 
     def _record_scan(self, scan: KeyScan) -> None:
@@ -662,11 +681,14 @@ class _Parser:
             inline = INLINE_ANSWER_RE.match(line)
             if inline:
                 value = inline.group(1).strip()
+                value, note = _split_inline_answer_note(value)
                 pieces = INLINE_ANALYSIS_SPLIT_RE.split(value, maxsplit=1)
                 tokens = tokenize_answer_value(pieces[0])
                 if tokens:
                     self.current.inline_answer = tokens
                     self.current.field = "analysis"
+                    if note:
+                        self.current.analysis_parts.append(note)
                     if len(pieces) > 1 and pieces[1].strip():
                         self.current.analysis_parts.append(pieces[1].strip())
                     return
