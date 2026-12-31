@@ -2,6 +2,25 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- **数据备份与恢复**：新增 `backup.py` 与设置页「导出备份… / 导入备份…」。备份 ZIP 含 `manifest.json`、有效题库 `banks/*.json`、SQLite 在线备份快照 `history.db` 与脱敏后的 `settings.json`（API Key 永不写入）；恢复前自动创建 `backups/pre-restore` 安全备份，校验 manifest / 路径 / 题库 / SQLite 完整性后原子替换；损坏或非法备份不会改动现有数据。
+- **审校批量操作**：题目列表支持 Ctrl / Shift 多选与「全选当前列表」；支持批量修改章节、批量修改题型（转换前确认风险）与批量确认建议提示（自动跳过仍有内容问题的题目）。
+- **诊断信息导出**：新增 `support.py`，导出应用版本 / 平台 / 题库与历史统计 / 设置摘要 / 日志末尾，自动隐藏 API Key、Authorization、Bearer 与 `sk-*` 字符串。
+- **学习侧收尾**：错题本支持按题干 / 题库 / 章节 / 选项 / 答案搜索；历史记录支持按题库 / 模式 / 日期搜索；设置页「清空学习记录…」可清空刷题历史、错题与主观题进度（保留题库与设置，清空前自动备份）。
+
+### Fixed
+
+- **失效 DOCX 关系导致崩溃**：Word 文件关系表里存在指向缺失部件的内部关系（如 `Target="../NULL"`）时，`read_docx` 会清理无效关系后重试，并生成一条 `reader_warning` 提示；真实样本《马克思主义基本原理》题库（无答案）从直接崩溃变为正常读取 150 题。
+- **同段全角选项与答案后解析无法识别**：支持 `1．题干（ ）。A．… B．… C．… D．…` 与 `【答案】B。解析…` 格式；真实样本《金融学拓展题库（含答案）》从 8 题有答案 / 126 条提示改善为 **62/62 题有答案、0 条提示**。
+- **模块统计与文档**：README / 架构 / 路线图同步新增模块与开发中功能，并记录真实题库审计中仍待处理的格式（Java 编程题小节、金融学 A-E 卷答案解析、PDF 乱码 / 扫描 OCR 等）。
+
+### Tests
+
+- 新增 `tests/test_backup.py`、`tests/test_support.py` 与解析 / 审校 / 学习侧回归测试；核心测试 **248 passed, 2 skipped**（默认跳过 GUI 与 Word 可选集成测试）；可选 GUI 集成测试通过；`ruff check src tests scripts` 通过。
+
 ## [1.0.4] - 2026-12-31
 
 ### Added

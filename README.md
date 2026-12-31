@@ -8,6 +8,8 @@
 
 > **v1.0.4（最新）**：在线 API Key 改存 **Windows 凭据管理器**（旧版明文自动迁移并清理）；新增运行日志 `lazyquiz.log`、关键路径异常记录与模块拆分重构。其余同 v1.0.3：像素字体四档字号层级、三语言固定侧栏宽度、静态 Inter + Noto Sans SC 混合字体、Per-Monitor V2 DPI。
 >
+> **开发中（main 分支，未发布）**：解析鲁棒性修复（失效 DOCX 关系自动修复、同段全角选项与 `【答案】B。解析` 解析）；设置页「导出 / 导入备份」（ZIP 含题库、历史与脱敏设置，不含 API Key）；审校批量操作（Ctrl / Shift 多选、批量改章节 / 题型、批量确认建议提示）；导出脱敏诊断信息；错题本 / 历史搜索；清空学习记录（自动安全备份）。计划随下一版本发布。
+>
 > **v1.0.1–v1.0.2**：Fusion Pixel 12px 升级（修复缺笔画、取消合成粗体、12px 整数网格）；Inter 改为静态 **Inter + Noto Sans SC** 混合字体（自带真粗体，中文不再回退宋体）；Windows Per-Monitor V2 DPI 感知；侧栏宽度固定。
 >
 > **v1.0.0（首个正式版）**：自绘无焦点对话框与文件选择器（不自动聚焦“是 / 否 / 保存”）、审校保存后自动回到选择界面与「关闭文档」、科目管理（常见预设 + 自定义）、界面语言（简体中文 / English / 繁體中文）、全局字体切换、题库名称默认取导入文件名。
@@ -252,6 +254,8 @@ src/lazyquiz/
   pipeline.py         文件 → 结果（bank + 提示）
   review.py           审校会话模型（不依赖 Tk）
   storage.py          用户数据目录 / 路径工具
+  backup.py           全部数据备份 / 恢复（ZIP、SQLite 快照、恢复前安全备份）
+  support.py          诊断信息导出（版本 / 数据统计 / 日志末尾，自动脱敏）
   logging_setup.py    运行日志（<data_dir>/lazyquiz.log，1MB×4 轮转）
   library.py          本地题库管理（导入 / 扫描 / 去重 / 删除）
   history.py          SQLite 历史记录与错题本（客观题）
@@ -327,6 +331,7 @@ Windows 打包：
 - 核心提取、审校、题库、刷题记录、错题本全部保存在本机 `%APPDATA%\LazyQuiz`（可用 `LAZYQUIZ_DATA_DIR` 或 `--data-dir` 覆盖），不联网、无遥测。
 - 关键路径（设置 / 题库 / 历史 / 解析 / 文档读取 / AI / 本地 llama-server）中原本静默忽略的异常现在会记录到 `%APPDATA%\LazyQuiz\lazyquiz.log`（自动轮转 1MB × 4），便于排查问题；UI 层仍按原有方式给出错误提示。
 - `.doc` 转换通过本机安装的 Word / LibreOffice 完成。
+- 设置页「导出备份」会生成含题库、刷题历史（SQLite 快照）与设置（不含 API Key）的 ZIP；「导入备份」会先自动保存一份恢复前安全备份到数据目录 `backups/`，再替换本地数据。
 - AI 识别只在用户主动点击时触发：默认连接本机地址；选择在线 API 时会先弹窗确认，并只把所选文档文字发送到用户填写的服务商。
 - 在线 API Key 保存在 Windows 凭据管理器（系统凭据存储）中，不写入 `settings.json`；在未提供凭据管理器的系统上回退到本机 `settings.json`，请勿把这些文件分享给他人。
 

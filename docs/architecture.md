@@ -168,9 +168,11 @@ ExtractionResult ──► ReviewSession (review.py) ──► LazyApp (gui/app.
 ├─ banks/*.json       本地题库（BankLibrary 管理，可混排客观题与对照卡片）
 ├─ history.db         SQLite（HistoryStore 客观题历史/错题 + SubjectiveDeck 对照卡片进度）
 ├─ lazyquiz.log       运行日志（RotatingFileHandler，1MB × 4 轮转）
+├─ backups/           手动备份目标目录 + 恢复 / 清空学习记录前自动生成的安全备份
 └─ settings.json      AppSettings（AI 端点、默认题量、主题、主观题间隔 / 冲刺模式；在线 API Key 留空，存于系统凭据）
 ```
 
+- `backup.py`：`export_backup()` 打包 manifest + 有效题库 + SQLite 快照 + 脱敏设置（API Key 不入包）；`inspect_backup()` 校验 manifest / 路径 / 题库 / SQLite 完整性；`restore_backup()` 先创建安全备份再原子替换题库与数据库，设置恢复时清空 API Key 字段（系统凭据不受影响）。`support.py` 导出诊断 JSON 并脱敏日志。
 - `storage.py`：数据目录解析（`--data-dir` / `LAZYQUIZ_DATA_DIR` / 平台默认）、安全文件名、资源定位（示例、文档、图标、`ai-pack`）。
 - `credentials.py`：在线 API Key 的系统凭据存储。Windows 通过 `ctypes` 调用 `advapi32!CredWriteW / CredReadW / CredDeleteW` 写入 Windows 凭据管理器（generic credential `LazyQuiz:online_api_key`），不写入 `settings.json`；`AppSettings.load/save` 支持注入 `CredentialStore`，首次加载自动迁移旧版明文并清理，清空密钥时删除系统凭据；非 Windows 或 API 失败时回退本机 `settings.json` 明文保存并记录警告，日志不包含密钥。
 - `library.py`：`BankLibrary.scan()` 返回有效题库与无效文件 + 问题列表；`import_json()` 校验后原子写入，相同内容返回已有文件、同名不同内容自动加数字后缀；`flatten_questions()` 为题目附加 `qkey`、`bank_name`、`bank_file` 并补全判断题选项。
@@ -248,6 +250,7 @@ ExtractionResult ──► ReviewSession (review.py) ──► LazyApp (gui/app.
 - `gui/study_pages.py` 只保留 `StudyPagesMixin` 汇总（侧栏、页面切换、刷题启动、设置持久化辅助）；各页面拆到 `home_page.py`、`exam_page.py`、`banks_page.py`、`wrong_page.py`、`history_page.py`、`settings_page.py`，静态导航/模式常量在 `page_constants.py`；各长页面构建函数继续拆为卡片/字段级小方法。
 - `credentials.py`：`CredentialStore` + `WindowsCredentialBackend`，系统凭据优先、失败回退 `settings.json`，并负责旧明文迁移 / 清除。
 - `logging_setup.py`：`setup_logging(data_dir)` 在数据目录挂载 `RotatingFileHandler`（`lazyquiz.log`，1MB × 4）；`LazyApp` 启动与 CLI `main()` 调用。核心关键路径（settings / library / history / cards / ai / llama_runtime / pipeline / reference / documents）中所有会被容错的 `except Exception` 均补充 `logger.warning/debug/exception` 记录，不再静默 `pass`。
+- `docx_reader.py`：`read_docx` 在 python-docx 打开失败时扫描 zip 内 `.rels`，移除目标不存在的内部关系后重建临时 DOCX 重试，并写入 reader_warning；`patterns.split_inline_options` + `parser._start_question` 拆分与题干同段的全角 `A．… B．…` 选项，`_split_inline_answer_note` 拆分 `【答案】B。解析…` 的答案与说明。
 - 兼容性：`lazyquiz.gui.app` 继续导出 `LazyApp`、`ReviewApp`、`main`、`TYPE_FILTERS`、`RADIO_TYPE_LABELS` 等旧名称；`lazyquiz.gui.study_pages` 继续导出 `NAV_ITEMS`、`PAGE_META`、`STUDY_MODE_CARDS`、`SIDEBAR_WIDTH_LABELS`。
 
 ## 打包（v0.6）
