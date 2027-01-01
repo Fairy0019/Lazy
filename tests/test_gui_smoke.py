@@ -14,11 +14,14 @@ import json
 import os
 import time
 import tkinter as tk
+import zipfile
 from pathlib import Path
 from unittest import mock
 
 import pytest
 from docx import Document
+
+from lazyquiz.backup import inspect_backup
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("LAZY_TEST_GUI") != "1",
@@ -708,6 +711,12 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         # Reset learning data clears history/deck progress but keeps banks.
         assert app.history.attempt_count() >= 1
         assert app.subjective_deck.all_progress() != {}
+        data_dir = tmp_path / "data"
+        backups_before = set((data_dir / "backups").glob("*.zip"))
+        settings_before = (data_dir / "settings.json").read_bytes()
+        bank_files_before = {
+            path.name: path.read_bytes() for path in (data_dir / "banks").glob("*.json")
+        }
         with (
             mock.patch("lazyquiz.gui.dialogs.ask_yes_no", return_value=True),
             mock.patch("lazyquiz.gui.dialogs.show_info") as clear_info,
@@ -717,6 +726,18 @@ def test_gui_review_then_study_flow(tmp_path: Path):
         assert app.history.attempt_count() == 0
         assert app.subjective_deck.all_progress() == {}
         assert len(app.banks) == bank_count
+        new_backups = set((data_dir / "backups").glob("*.zip")) - backups_before
+        assert len(new_backups) == 1
+        clear_backup = new_backups.pop()
+        assert str(clear_backup) in clear_info.call_args.args[1]
+        assert "（无）" not in clear_info.call_args.args[1]
+        assert inspect_backup(clear_backup).has_history is True
+        with zipfile.ZipFile(clear_backup) as archive:
+            assert "history.db" in archive.namelist()
+        assert (data_dir / "settings.json").read_bytes() == settings_before
+        assert {
+            path.name: path.read_bytes() for path in (data_dir / "banks").glob("*.json")
+        } == bank_files_before
     finally:
         try:
             app.history.close()

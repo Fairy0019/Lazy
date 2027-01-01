@@ -5,12 +5,14 @@ from __future__ import annotations
 import queue
 import threading
 import tkinter as tk
+import zipfile
 from pathlib import Path
 
 from .. import __version__, i18n
 from ..ai import AIConfig, AIError, config_from_settings, endpoint_url, extract_file_with_ai
 from ..ai import test_connection as ai_test_connection
 from ..backup import (
+    BackupError,
     create_safety_backup,
     export_backup,
     inspect_backup,
@@ -758,9 +760,45 @@ class SettingsPageMixin:
         except Exception as exc:
             dialogs.show_error(tr('无法打开文件夹'), str(exc), parent=self)
 
+    def _has_learning_records(self) -> bool:
+        if (self.data_dir / "history.db").exists():
+            return True
+        try:
+            if self.history.attempt_count() > 0:
+                return True
+        except Exception as exc:
+            logger.warning("检查刷题历史是否可清空失败：%s", exc)
+            return True
+        try:
+            return bool(self.subjective_deck.all_progress())
+        except Exception as exc:
+            logger.warning("检查主观题进度是否可清空失败：%s", exc)
+            return True
+
+    def _verified_clear_safety_backup(self, safety: Path | None) -> Path:
+        if safety is None:
+            raise BackupError("未能生成安全备份文件。")
+        path = Path(safety)
+        info = inspect_backup(path)
+        if not info.has_history:
+            raise BackupError("安全备份中缺少刷题历史数据库。")
+        with zipfile.ZipFile(path) as archive:
+            if archive.testzip() is not None:
+                raise BackupError("安全备份 ZIP 校验失败。")
+            if "history.db" not in archive.namelist():
+                raise BackupError("安全备份中缺少 history.db。")
+        return path
+
     def _on_clear_learning_data(self) -> None:
         if self._scanning:
             dialogs.show_info(tr('提示'), tr('正在处理文档，请稍候再清空学习记录。'), parent=self)
+            return
+        if not self._has_learning_records():
+            dialogs.show_info(
+                tr('没有可清空的学习记录'),
+                tr('当前没有可清空的刷题历史、错题或主观题卡片进度。'),
+                parent=self,
+            )
             return
         if not dialogs.ask_yes_no(
             tr('清空学习记录'),
@@ -773,7 +811,34 @@ class SettingsPageMixin:
             no_label=tr('取消'),
         ):
             return
-        safety = create_safety_backup(self.data_dir, __version__)
+        try:
+            safety = create_safety_backup(self.data_dir, __version__)
+        except Exception as exc:
+            logger.warning("清空学习记录前创建安全备份失败：%s", exc)
+            dialogs.show_error(
+                tr('清空已中止'),
+                tr('无法创建清空前的安全备份，学习记录未被修改。\n\n{0}', exc),
+                parent=self,
+            )
+            return
+        if safety is None:
+            logger.warning("清空学习记录前创建安全备份失败：未生成备份文件")
+            dialogs.show_error(
+                tr('清空已中止'),
+                tr('未能生成安全备份文件，学习记录未被修改。'),
+                parent=self,
+            )
+            return
+        try:
+            safety = self._verified_clear_safety_backup(safety)
+        except Exception as exc:
+            logger.warning("清空学习记录前的安全备份校验失败：%s", exc)
+            dialogs.show_error(
+                tr('清空已中止'),
+                tr('安全备份校验失败，学习记录未被修改。\n\n{0}', exc),
+                parent=self,
+            )
+            return
         try:
             self.history.clear()
             self.subjective_deck.clear()
@@ -781,12 +846,11 @@ class SettingsPageMixin:
             logger.warning("清空学习记录失败：%s", exc)
             dialogs.show_error(tr('清空失败'), tr('无法清空学习记录：\n{0}', exc), parent=self)
             return
-        safety_text = str(safety) if safety else tr('（无）')
         dialogs.show_info(
             tr('已清空'),
             tr(
                 '已清空刷题历史、错题与主观题卡片进度。\n\n清空前的数据已自动备份到：\n{0}',
-                safety_text,
+                str(safety),
             ),
             parent=self,
         )
