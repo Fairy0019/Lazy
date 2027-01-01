@@ -6,9 +6,9 @@
 
 把老师发的 `.docx` / `.doc` / `.pdf` 题库，在**不联网**的情况下，变成可审校、可刷题的本地题库。
 
-> **v1.0.4（最新）**：在线 API Key 改存 **Windows 凭据管理器**（旧版明文自动迁移并清理）；新增运行日志 `lazyquiz.log`、关键路径异常记录与模块拆分重构。其余同 v1.0.3：像素字体四档字号层级、三语言固定侧栏宽度、静态 Inter + Noto Sans SC 混合字体、Per-Monitor V2 DPI。
+> **v1.0.5（最新，探索期阶段包）**：仅完成本地构建，暂不对外发布；本轮只构建含 OCR 的普通 Windows 包，不同步 Agent 完整版。含解析鲁棒性修复（失效 DOCX 关系、同段全角选项、`【答案】B。解析`、编程题分部、金融学试卷分卷答案、PDF 乱码检测与 OCR 回退、复习提纲定义行过滤）；设置页「导出 / 导入备份」（ZIP 含题库、历史与脱敏设置，不含 API Key）；审校批量操作；诊断导出；错题本 / 历史搜索；清空学习记录（自动安全备份）；「出题练习」高数确定性模板试点。项目仍处功能探索期，本版是阶段可用快照，并非定稿发布。
 >
-> **开发中（main 分支，未发布）**：解析鲁棒性修复（失效 DOCX 关系、同段全角选项、`【答案】B。解析`、编程题分部、金融学试卷分卷答案、PDF 乱码检测与 OCR 回退、复习提纲定义行过滤）；设置页「导出 / 导入备份」（ZIP 含题库、历史与脱敏设置，不含 API Key）；审校批量操作；诊断导出；错题本 / 历史搜索；清空学习记录（自动安全备份）；新增「出题练习」高数确定性模板试点。计划随下一版本发布。
+> **v1.0.4**：在线 API Key 改存 **Windows 凭据管理器**（旧版明文自动迁移并清理）；新增运行日志 `lazyquiz.log`、关键路径异常记录与模块拆分重构。其余同 v1.0.3：像素字体四档字号层级、三语言固定侧栏宽度、静态 Inter + Noto Sans SC 混合字体、Per-Monitor V2 DPI。
 >
 > **v1.0.1–v1.0.2**：Fusion Pixel 12px 升级（修复缺笔画、取消合成粗体、12px 整数网格）；Inter 改为静态 **Inter + Noto Sans SC** 混合字体（自带真粗体，中文不再回退宋体）；Windows Per-Monitor V2 DPI 感知；侧栏宽度固定。
 >
@@ -24,7 +24,7 @@
 - **面向非计算机专业同学**：一个窗口、八个页面；双击即用的 Windows 包；命令行只是给开发者和脚本用的附加入口。
 - **开源**：MIT 协议，欢迎贡献脱敏题库样本与解析规则。
 
-## 功能清单（v1.0.4）
+## 功能清单（v1.0.5）
 
 | 模块 | 能力 |
 |---|---|
@@ -50,7 +50,7 @@
 | **OCR（可选）** | RapidOCR（ONNX，CPU 可跑）自动识别没有文字层的 PDF 页面；检测被识别为扫描页的页面并提示；`--no-ocr` 可关闭 |
 | **外观** | 浅色 / 深色模式一键切换（设置页“外观”或侧边栏底部按钮），立即生效并保存到本机设置；设置页支持鼠标滚轮滚动 |
 | **在线 API Key 安全存储（v1.0.4）** | 设置页的在线 API Key 保存到 **Windows 凭据管理器**（系统凭据存储），不写入 `settings.json`；旧版明文 Key 首次加载时自动迁移并清除明文；不支持凭据管理器的系统回退到本机 `settings.json`；设置页提供“清除密钥”按钮；日志与错误信息不输出密钥 |
-| **打包分发** | PyInstaller onedir + 图标 + 版本资源；`LazyQuiz-v1.0.4-windows-x64.zip`（普通包，含 OCR、jieba 词典与像素 / Inter 字体，不含大模型）；Agent 完整版分卷当前仍为 v1.0.3（程序 + `ai-pack` 运行时 + Qwen3-8B 模型分卷，后续随功能版本同步）；GitHub Actions 构建与发布工作流 |
+| **打包分发** | PyInstaller onedir + 图标 + 版本资源；`LazyQuiz-v1.0.5-windows-x64.zip`（普通包，含 OCR、jieba 词典与像素 / Inter 字体，不含大模型；本轮仅本地构建，暂未对外发布）；Agent 完整版分卷当前仍为 v1.0.3（不随 v1.0.5 同步；程序 + `ai-pack` 运行时 + Qwen3-8B 模型分卷）；GitHub Actions 构建与发布工作流 |
 
 | 首页 | 审校工作台 | 刷题 |
 |---|---|---|
@@ -62,18 +62,18 @@
 
 ### 方式 A：Windows 免安装包（推荐给同学）
 
-1. 下载 / 解压 `LazyQuiz-v1.0.4-windows-x64.zip`（完整离线包，约 200MB，已包含 OCR、jieba 离线词典与自带字体）。
+1. 解压 `LazyQuiz-v1.0.5-windows-x64.zip`（本轮产物仅本地构建，尚未对外发布；完整离线包，约 200MB，已包含 OCR、jieba 离线词典与自带字体）。
 2. 双击 `LazyQuiz.exe`。**不要只把 exe 单独拿出去**，旁边的 `_internal` 文件夹是运行必需的。
 3. 数据保存在 `%APPDATA%\LazyQuiz`（题库、`history.db`、`settings.json`、`lazyquiz.log`），不写注册表，不联网。
 4. 未签名的 exe 可能触发 Windows SmartScreen：点“更多信息 → 仍要运行”。
 
-> 普通免安装包 `LazyQuiz-v1.0.4-windows-x64.zip` **不包含本地 AI 运行时与模型**（约 5.6GB，避免普通下载过大）；git 仓库源码同样不存放大模型。需要开箱即用的离线 AI 识别时，使用下方「方式 A2」的 **Agent 完整版分卷**；也可以自备 [ai-pack/README.md](ai-pack/README.md) 中的 `llama-server` + GGUF 模型，或在“设置”里填写已有 Ollama / llama-server / 在线 API 地址。
+> 普通免安装包 `LazyQuiz-v1.0.5-windows-x64.zip` **不包含本地 AI 运行时与模型**（约 5.6GB，避免普通下载过大）；git 仓库源码同样不存放大模型。需要开箱即用的离线 AI 识别时，使用下方「方式 A2」的 **Agent 完整版分卷**；也可以自备 [ai-pack/README.md](ai-pack/README.md) 中的 `llama-server` + GGUF 模型，或在“设置”里填写已有 Ollama / llama-server / 在线 API 地址。
 
 ### 方式 A2：Agent 完整离线版（GitHub Release 分卷下载）
 
 由于 GitHub Release 单个文件限制 2GB，Agent 完整版把 8B 模型拆成 3 个分卷，与程序包一起放在 [v1.0.3 Release](https://github.com/Fairy0019/Lazy/releases/tag/v1.0.3)：
 
-> 注意：Agent 完整版当前停留在 **v1.0.3**，不包含 v1.0.4 的凭据存储、日志与重构更新；v1.0.4 的普通包已包含全部核心功能（规则解析、OCR、审校、刷题、主观题等）。后续将统一规划「小体积基础便携版」与「功能较全版本」两档分发。
+> 注意：Agent 完整版当前停留在 **v1.0.3**，不包含 v1.0.4 / v1.0.5 的凭据存储、日志、重构与阶段更新；v1.0.5 普通包已包含当前核心功能（规则解析、OCR、审校、刷题、主观题等），本轮未同步 Agent 完整版。后续将统一规划「小体积基础便携版」与「功能较全版本」两档分发。
 
 | 文件 | 内容 |
 |---|---|
@@ -201,7 +201,7 @@ lazyquiz gui --help
     "subject": "",
     "description": "",
     "source_file": "原文件名.docx",
-    "generator": "lazyquiz 1.0.4"
+    "generator": "lazyquiz 1.0.5"
   },
   "questions": [
     {
@@ -320,7 +320,7 @@ Windows 打包：
 .\.venv\Scripts\python scripts\build_windows.py          # 含 OCR；--no-ocr 生成精简包；--skip-zip 不压缩
 # 输出：
 #   dist\LazyQuiz\LazyQuiz.exe
-#   dist\LazyQuiz-v1.0.4-windows-x64.zip
+#   dist\LazyQuiz-v1.0.5-windows-x64.zip
 ```
 
 - 打包为 PyInstaller `--onedir --windowed`，含图标、版本资源、示例题库、文档、自带字体（`assets/fonts`：Fusion Pixel 12px + Inter Hybrid Regular/Bold）、`ai-pack/README.md`、OCR 模型/运行库与 jieba 离线词典数据；本地 `ai-pack` 中的大型运行时与模型文件不会被打进压缩包（仅复制说明文件），成功构建后自动清理 `build\` 中间目录。
@@ -337,7 +337,7 @@ Windows 打包：
 - AI 识别只在用户主动点击时触发：默认连接本机地址；选择在线 API 时会先弹窗确认，并只把所选文档文字发送到用户填写的服务商。
 - 在线 API Key 保存在 Windows 凭据管理器（系统凭据存储）中，不写入 `settings.json`；在未提供凭据管理器的系统上回退到本机 `settings.json`，请勿把这些文件分享给他人。
 
-## 已知限制（v1.0.4）
+## 已知限制（v1.0.5）
 
 - 本地 AI 可使用 Release 的 Agent 完整版分卷（程序 + 运行时 + 3 个模型分卷）、自备 `llama-server` / Ollama，或使用在线 API；git 仓库源码与普通安装包不含大模型。低配电脑建议仅用规则 + OCR，或在线 API；本地 AI 建议 8GB 显存独显。当前 AI 通道只抽取客观题，不抽取主观题 / 对照卡片。
 - OCR 为尽力而为：清晰扫描件效果较好，复杂版面、手写、公式与图片型选项可能出错，需要人工审校。

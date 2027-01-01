@@ -1,6 +1,6 @@
 """LazyQuiz — offline-first question bank extractor and study assistant."""
 
-__version__ = "1.0.4"
+__version__ = "1.0.5"
 
 from .diagnostics import Issue  # noqa: E402
 from .pipeline import ExtractionResult, extract_document, extract_file  # noqa: E402

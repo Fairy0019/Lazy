@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lazyquiz"
-version = "1.0.4"
+version = "1.0.5"
 description = "Offline-first question bank extractor and study assistant: turn Word/PDF exam banks into practice-ready JSON."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Fairy0019" }]
 keywords = ["education", "offline", "question-bank", "docx", "pdf", "study"]
 classifiers = [
-  "Development Status :: 5 - Production/Stable",
+  "Development Status :: 4 - Beta",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
