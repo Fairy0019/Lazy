@@ -647,3 +647,153 @@ def test_parser_joins_soft_wrapped_answer_lines_into_paragraphs():
     # Soft-wrapped lines merge into one logical point.
     assert len(card.answer_points) == 1
     assert "中国特色社会主义理论体系" in card.answer_points[0]["text"]
+
+
+def test_chapter_level_short_answer_heading_extracts_subjective_cards_and_keeps_answer_out_of_stem():
+    result, objective, reference = _reference_questions(
+        (
+            "第十三章 简答题与论述题",
+            "1．简述货币的职能。",
+            "货币具有价值尺度与流通手段两项基本职能。",
+            "2．简述信用的形式。",
+            "信用包括商业信用、银行信用和国家信用。",
+        )
+    )
+    assert result.issues == []
+    assert objective == []
+    assert [q.type for q in reference] == ["subjective", "subjective"]
+    assert [q.stem for q in reference] == ["简述货币的职能。", "简述信用的形式。"]
+    assert [q.category for q in reference] == ["简答题与论述题", "简答题与论述题"]
+    assert [q.chapter for q in reference] == ["第十三章 简答题与论述题"] * 2
+    assert reference[0].reference_answer == "货币具有价值尺度与流通手段两项基本职能。"
+    assert reference[1].reference_answer == "信用包括商业信用、银行信用和国家信用。"
+    assert "货币具有" not in reference[0].stem
+    assert "信用包括" not in reference[1].stem
+    stats = result.stats
+    assert stats["total"] == 2
+    assert stats["objective_total"] == 0
+    assert stats["reference_total"] == 2
+    assert stats["subjective"] == 2
+    assert stats["no_answer_cards"] == 0
+
+
+def test_chapter_level_calculation_heading_extracts_reference_cards_from_prefixed_items():
+    result, objective, reference = _reference_questions(
+        (
+            "第十四章 计算与分析题",
+            "计算题 1：某债券面值 100 元，票面利率 5%，求理论价格。",
+            "价格＝5÷1.06＋105÷1.06²＝98.5 元，属于折价发行。",
+            "计算题 2：某银行利率敏感性资产 500 亿元，负债 400 亿元，求缺口。",
+            "缺口＝500－400＝100 亿元，为正缺口。",
+        )
+    )
+    assert result.issues == []
+    assert objective == []
+    assert [q.type for q in reference] == ["reference", "reference"]
+    assert [q.stem for q in reference] == [
+        "某债券面值 100 元，票面利率 5%，求理论价格。",
+        "某银行利率敏感性资产 500 亿元，负债 400 亿元，求缺口。",
+    ]
+    assert [q.category for q in reference] == ["计算与分析题", "计算与分析题"]
+    assert [q.chapter for q in reference] == ["第十四章 计算与分析题"] * 2
+    assert reference[0].reference_answer == "价格＝5÷1.06＋105÷1.06²＝98.5 元，属于折价发行。"
+    assert reference[1].reference_answer == "缺口＝500－400＝100 亿元，为正缺口。"
+    for card in reference:
+        assert "计算题" not in card.stem
+    assert "价格＝" not in reference[0].stem
+    assert "缺口＝" not in reference[1].stem
+    stats = result.stats
+    assert stats["total"] == 2
+    assert stats["reference_total"] == 2 and stats["reference"] == 2
+    assert stats["no_answer_cards"] == 0
+
+
+def test_composite_calculation_analysis_subsection_after_judge_section():
+    result, objective, reference = _reference_questions(
+        (
+            "第二十一章 强化题库（二）判断题与计算题",
+            "一、判断题",
+            "1．合成判断题一。",
+            "【答案】错。合成解析。",
+            "2．合成判断题二。",
+            "【答案】对。",
+            "二、计算与分析题",
+            "计算题 1：某银行核心一级资本 200 亿元，风险加权资产 2 000 亿元，求充足率。",
+            "核心一级资本充足率＝200÷2000＝10%，高于最低要求。",
+            "计算题 2：某股票 β 为 1.2，无风险利率 3%，市场收益率为 10%，求预期收益率。",
+            "预期收益率＝3%＋1.2×6%＝10.2%。",
+        )
+    )
+    assert result.issues == []
+    assert [(q.type, q.answer) for q in objective] == [("judge", ["B"]), ("judge", ["A"])]
+    assert [q.stem for q in objective] == ["合成判断题一。", "合成判断题二。"]
+    assert [q.type for q in reference] == ["reference", "reference"]
+    assert [q.stem for q in reference] == [
+        "某银行核心一级资本 200 亿元，风险加权资产 2 000 亿元，求充足率。",
+        "某股票 β 为 1.2，无风险利率 3%，市场收益率为 10%，求预期收益率。",
+    ]
+    assert [q.category for q in reference] == ["计算与分析题", "计算与分析题"]
+    assert [q.chapter for q in reference] == ["第二十一章 强化题库（二）判断题与计算题"] * 2
+    assert reference[0].reference_answer == "核心一级资本充足率＝200÷2000＝10%，高于最低要求。"
+    assert reference[1].reference_answer == "预期收益率＝3%＋1.2×6%＝10.2%。"
+    for card in reference:
+        assert "计算题" not in card.stem
+    assert "核心一级资本充足率＝" not in reference[0].stem
+    assert "预期收益率＝" not in reference[1].stem
+    stats = result.stats
+    assert stats["total"] == 4
+    assert stats["objective_total"] == 2 and stats["judge"] == 2
+    assert stats["reference_total"] == 2 and stats["reference"] == 2
+    assert stats["no_answer_cards"] == 0
+
+
+def _finance_review_like_fixture() -> tuple[str, ...]:
+    """Short synthetic bank reproducing the section layout of the review sample."""
+
+    lines: list[str] = ["第一章 合成单选题"]
+    for i in range(1, 66):
+        lines.append(f"{i}．合成单选题{i}（ ）。A．甲  B．乙  C．丙  D．丁")
+        lines.append(f"【答案】{'ABCD'[i % 4]}")
+    lines.append("第二章 合成判断题")
+    for i in range(1, 26):
+        lines.append(f"{i}．合成判断题{i}。")
+        lines.append(f"【答案】{'对' if i % 2 else '错'}。合成解析{i}。")
+    lines.append("第十三章 简答题与论述题")
+    for i in range(1, 21):
+        lines.append(f"{i}．简述合成简答题{i}的要点。")
+        lines.append(f"合成简答题{i}的参考答案，包含完整的要点说明{i}。")
+    lines.append("第十四章 计算与分析题")
+    for i in range(1, 11):
+        lines.append(f"计算题 {i}：合成计算题{i}，已知数值 {i}，求结果。")
+        lines.append(f"合成计算题{i}的解答：结果为 {i * 2}。")
+    lines.append("第二十一章 合成判断与计算题")
+    lines.append("一、判断题")
+    for i in range(1, 21):
+        lines.append(f"{i}．合成强化判断题{i}。")
+        lines.append(f"【答案】{'对' if i % 2 else '错'}。合成强化解析{i}。")
+    lines.append("二、计算与分析题")
+    for i in range(1, 11):
+        lines.append(f"计算题 {i}：合成强化计算题{i}，已知数值 {i}，求结果。")
+        lines.append(f"合成强化计算题{i}的解答：结果为 {i * 3}。")
+    return tuple(lines)
+
+
+def test_finance_review_sample_pattern_counts_baseline():
+    result, objective, reference = _reference_questions(_finance_review_like_fixture())
+    stats = result.stats
+    assert result.issues == []
+    assert stats["total"] == 150
+    assert stats["single"] == 65
+    assert stats["judge"] == 45
+    assert stats["subjective"] == 20
+    assert stats["reference"] == 20
+    assert stats["reference_total"] == 40
+    assert stats["objective_total"] == 110
+    assert stats["missing_answers"] == 0
+    assert stats["no_answer_cards"] == 0
+    assert len(objective) == 110 and len(reference) == 40
+    assert all(q.type == "subjective" for q in reference[:20])
+    assert all(q.type == "reference" for q in reference[20:])
+    assert all(q.reference_answer.strip() for q in reference)
+    for card in reference:
+        assert "参考答案" not in card.stem and "的解答" not in card.stem

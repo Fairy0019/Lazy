@@ -37,6 +37,7 @@ from .patterns import (
     INLINE_ANALYSIS_SPLIT_RE,
     INLINE_ANSWER_RE,
     detect_chapter,
+    detect_chapter_reference_header,
     detect_objective_part,
     detect_reference_part,
     detect_skip_header,
@@ -687,7 +688,10 @@ class _Parser:
         if chapter:
             self.chapter = chapter
             self.section_type = None
-            self.mode = "questions"
+            # A chapter titled after a reference question type (e.g.
+            # "第十四章 计算与分析题") keeps the parser skipping its items.
+            if detect_chapter_reference_header(line) is None:
+                self.mode = "questions"
             self._reset_material()
             return
 
@@ -741,6 +745,12 @@ class _Parser:
             self.section_type = None
             self.block_explicit_chapter = True
             self.block_explicit_type = False
+            if detect_chapter_reference_header(line) is not None:
+                # Reference-only chapter: its numbered items are not answer
+                # keys for the previous chapter.
+                self.mode = "skip"
+                self.block_from_header = False
+                self.block_explicit_chapter = False
             return
 
         # Grouped answer lines can look like a short type header (e.g.
@@ -821,6 +831,13 @@ class _Parser:
             self.chapter = chapter
             self.section_type = None
             self._reset_material()
+            if detect_chapter_reference_header(line) is not None:
+                # Chapter-level reference section (e.g. "第十三章 简答题与论述题"):
+                # reference_extract builds its cards separately.
+                self.mode = "skip"
+                self.block_from_header = False
+                self.block_explicit_chapter = False
+                self.block_explicit_type = False
             return
 
         if detect_skip_header(line):

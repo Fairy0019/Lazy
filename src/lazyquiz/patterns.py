@@ -146,12 +146,70 @@ def _header_core(line: str) -> str:
     return core.rstrip("、.．。 ")
 
 
+_COMPOSITE_REFERENCE_SPLIT_RE = re.compile(r"\s*(?:以及|与|和|及|、|/|／|\+|＋|或)\s*")
+_REFERENCE_KIND_PRIORITY = {
+    "reference": 4,
+    "subjective": 3,
+    "translation": 2,
+    "cloze": 1,
+    "numeric": 0,
+}
+
+
+def _single_reference_kind(label: str) -> str | None:
+    if label in _REFERENCE_KIND_ALIASES:
+        return _REFERENCE_KIND_ALIASES[label]
+    if label.endswith("题") and label[:-1] in _REFERENCE_KIND_ALIASES:
+        return _REFERENCE_KIND_ALIASES[label[:-1]]
+    return None
+
+
+def resolve_reference_label(label: str) -> tuple[str, str] | None:
+    """Map a section title to ``(kind, category_label)``.
+
+    Accepts a single known type name ("简答题", "计算题") or a composite title
+    whose parts are all known type names ("简答题与论述题", "计算与分析题").
+    Composite titles keep their full text as category label; when the parts
+    belong to different families the reference-answer kind wins, so
+    "计算与分析题" yields ``reference`` cards instead of ``subjective``.
+    """
+
+    text = (label or "").strip().rstrip("、.．。 ")
+    if not text:
+        return None
+    direct = _single_reference_kind(text)
+    if direct is not None:
+        return direct, text
+    parts = [part.strip() for part in _COMPOSITE_REFERENCE_SPLIT_RE.split(text) if part.strip()]
+    if len(parts) < 2:
+        return None
+    kinds: list[str] = []
+    for part in parts:
+        kind = _single_reference_kind(part)
+        if kind is None:
+            return None
+        kinds.append(kind)
+    kind = max(kinds, key=lambda item: _REFERENCE_KIND_PRIORITY.get(item, -1))
+    return kind, text
+
+
+def is_composite_reference_label(label: str) -> bool:
+    """True when ``label`` is a composite title such as "计算与分析题"."""
+
+    text = (label or "").strip().rstrip("、.．。 ")
+    if not text or _single_reference_kind(text) is not None:
+        return False
+    return resolve_reference_label(text) is not None
+
+
 def detect_reference_header(line: str) -> tuple[str, str] | None:
     """Recognise section headers for reference-answer cards.
 
     Returns ``(kind, category_label)`` where kind is one of ``subjective`` /
     ``translation`` / ``cloze`` / ``reference``.  Objective headers such as
-    "一、单选题" return ``None``.
+    "一、单选题" return ``None``.  Composite labels such as
+    "二、计算与分析题" or "二、简答题与论述题" are accepted when every part is
+    a known type name.
     """
 
     if detect_type_header(line) is not None:
@@ -159,12 +217,36 @@ def detect_reference_header(line: str) -> tuple[str, str] | None:
     core = _header_core(line)
     if not core or len(core) > 10:
         return None
-    if core in _REFERENCE_KIND_ALIASES:
-        return _REFERENCE_KIND_ALIASES[core], core
-    if core.endswith("题") and core[:-1] in _REFERENCE_KIND_ALIASES:
-        base = core[:-1]
-        return _REFERENCE_KIND_ALIASES[base] or _REFERENCE_KIND_ALIASES[core], core
-    return None
+    return resolve_reference_label(core)
+
+
+_CHAPTER_TITLE_RE = re.compile(
+    rf"^第\s*[{CN_NUM}]+\s*(?:章|讲|单元|篇|部分|专题)(?:\s*[:：、.．\-—]?\s*(.*))?$"
+)
+
+
+def detect_chapter_reference_header(line: str) -> tuple[str, str] | None:
+    """Recognise chapter headings that name only reference question types.
+
+    ``第十三章 简答题与论述题`` and ``第十四章 计算与分析题`` open reference-card
+    sections themselves.  Ordinary chapters (``第十七章 商业银行管理深化``) and
+    chapters whose title is not a pure type name (``第十二章 名词解释汇编``,
+    ``第十六章 判断题``) are left untouched.  Returns ``(kind, title)``.
+    """
+
+    chapter = detect_chapter(line)
+    if not chapter:
+        return None
+    match = _CHAPTER_TITLE_RE.match(chapter)
+    if not match:
+        return None
+    title = (match.group(1) or "").strip()
+    if not title:
+        return None
+    resolved = resolve_reference_label(title)
+    if resolved is None:
+        return None
+    return resolved
 
 
 def detect_skip_header(line: str) -> bool:
@@ -317,6 +399,39 @@ def match_question_start(line: str) -> tuple[int, str] | None:
     if m:
         return int(m.group(1)), m.group(2).strip()
     m = _QUESTION_START_DATE_RE.match(s)
+    if m:
+        return int(m.group(1)), m.group(2).strip()
+    return None
+
+
+_PREFIXED_REFERENCE_LABELS = "|".join(
+    re.escape(label)
+    for label in sorted(
+        (
+            label
+            for label, kind in _REFERENCE_KIND_ALIASES.items()
+            if kind == "reference" and label.endswith("题")
+        ),
+        key=len,
+        reverse=True,
+    )
+)
+_PREFIXED_REFERENCE_ITEM_RE = re.compile(
+    rf"^\s*(?:{_PREFIXED_REFERENCE_LABELS})\s*(\d{{1,3}})\s*[:：]\s*(.*)$"
+)
+
+
+def match_prefixed_reference_item(line: str) -> tuple[int, str] | None:
+    """Match label-prefixed reference items such as ``计算题 3：...``.
+
+    Only used inside reference-card sections of kind ``reference``; returns
+    ``(source_number, rest)`` with the label prefix removed.
+    """
+
+    s = normalize_line(line)
+    if not s:
+        return None
+    m = _PREFIXED_REFERENCE_ITEM_RE.match(s)
     if m:
         return int(m.group(1)), m.group(2).strip()
     return None

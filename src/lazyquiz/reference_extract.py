@@ -19,10 +19,13 @@ from .documents.ir import Document, TableBlock, TextBlock
 from .patterns import (
     ANSWER_HEADER_RE,
     detect_chapter,
+    detect_chapter_reference_header,
     detect_objective_part,
     detect_reference_header,
     detect_reference_part,
     detect_type_header,
+    is_composite_reference_label,
+    match_prefixed_reference_item,
     match_question_start,
 )
 from .reference import build_answer_points, normalize_for_match
@@ -231,7 +234,9 @@ class _ReferenceScanner:
         self._close_item()
         self.section = None
 
-    def _start_section(self, kind: str, category: str) -> None:
+    def _start_section(
+        self, kind: str, category: str, *, unmarked_answers: bool = False
+    ) -> None:
         self._close_section()
         self.section_counter += 1
         self.section = {
@@ -242,6 +247,13 @@ class _ReferenceScanner:
             "current": None,
             "has_items": False,
             "answer_context": self.answer_context,
+            # Sections opened by a chapter-level or composite reference title
+            # ("第十三章 简答题与论述题", "二、计算与分析题") usually print the
+            # question on one paragraph and its answer on the next, without an
+            # "答案：" marker.  Only those sections treat the first following
+            # paragraph as the answer; ordinary sections keep accepting stem
+            # continuation lines until an explicit marker or 参考答案 context.
+            "unmarked_answers": unmarked_answers,
         }
 
     def _start_item(self, number: int | None, rest: str) -> None:
@@ -313,19 +325,25 @@ class _ReferenceScanner:
 
         chapter = detect_chapter(line)
         if chapter:
-            if self.in_reference_part:
+            chapter_ref = detect_chapter_reference_header(line)
+            if self.in_reference_part and chapter_ref is None:
                 # Sub-chapters inside e.g. "第二部分 编程题汇总" only update
                 # the chapter label; the reference section stays open.
                 self.chapter = chapter
                 self.chapter_index += 1
                 return
             self._close_section()
+            self.in_reference_part = False
             self.chapter = chapter
             self.chapter_index += 1
             self.answer_context = False
             self.in_answer_section = False
             self._answer_current = None
             self.ordinal_to_category = {}
+            if chapter_ref is not None:
+                # Chapter heading that names only reference question types
+                # ("第十三章 简答题与论述题", "第十四章 计算与分析题").
+                self._start_section(chapter_ref[0], chapter_ref[1], unmarked_answers=True)
             return
 
         if ANSWER_HEADER_RE.match(line):
@@ -345,12 +363,20 @@ class _ReferenceScanner:
                 ordinal = self._record_section_ordinal(line, header[1])
                 if ordinal:
                     self.ordinal_to_category[ordinal] = header[1]
-                self._start_section(header[0], header[1])
+                self._start_section(
+                    header[0],
+                    header[1],
+                    unmarked_answers=is_composite_reference_label(header[1]),
+                )
                 return
             if detect_type_header(line) is not None:
                 self._close_section()
                 return
             question = match_question_start(line)
+            if question is None and self.section["kind"] == "reference":
+                # Calculation sections often prefix items with their type:
+                # "计算题 1：...".  The prefix becomes the item number.
+                question = match_prefixed_reference_item(line)
             if question is not None:
                 self._start_item(question[0], question[1])
                 return
@@ -372,6 +398,12 @@ class _ReferenceScanner:
                     current.has_answer = True
                     current.answer_parts.append(line)
                     return
+                if self.section["unmarked_answers"] and current.got_stem_line:
+                    # Chapter-level / composite reference section: the first
+                    # paragraph after the question line is its answer.
+                    current.has_answer = True
+                    current.answer_parts.append(line)
+                    return
                 current.stem_parts.append(line)
                 current.got_stem_line = True
                 return
@@ -385,7 +417,11 @@ class _ReferenceScanner:
             ordinal = self._record_section_ordinal(line, header[1])
             if ordinal:
                 self.ordinal_to_category[ordinal] = header[1]
-            self._start_section(header[0], header[1])
+            self._start_section(
+                header[0],
+                header[1],
+                unmarked_answers=is_composite_reference_label(header[1]),
+            )
 
     def finish(self) -> list[_RawCard]:
         self._close_section()
